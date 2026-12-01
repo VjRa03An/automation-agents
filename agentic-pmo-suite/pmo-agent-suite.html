@@ -2671,7 +2671,12 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
     (STATE.quarters||[]).forEach(q=>{ if(list.indexOf(q.label)<0) list.push(q.label); });
     return list.sort();
   }
-  function getQuarter(label){ return (STATE.quarters||[]).find(q=>q.label===label); }
+  function blReady(){ return rosterBLs().filter(b=>leaderFor(b,'product') && leaderFor(b,'engineering')); }
+  function qtrBl(){ const r = blReady(); return (UI.qtrBl && r.indexOf(UI.qtrBl)>=0) ? UI.qtrBl : (r[0]||''); }
+  function getQuarter(label, bl){ const b = bl===undefined ? qtrBl() : bl; return (STATE.quarters||[]).find(q=>q.label===label && (q.businessLine||'')===b); }
+  function blSelect(name, cur){ const opts = rosterBLs(); if(cur && opts.indexOf(cur)<0) opts.push(cur);
+    return '<select name="'+name+'"><option value="">Not set</option>'+opts.map(b=>'<option '+(b===cur?'selected':'')+'>'+escHtml(b)+'</option>').join('')+'</select>'; }
+  function ensureQuarterBL(){ (STATE.quarters||[]).forEach(q=>{ if(q.businessLine===undefined){ const c = latestCommit(q); q.businessLine = (c && c.businessLine) || (q.pending && q.pending.businessLine) || ''; } }); }
   function latestCommit(q){ return q && q.commits && q.commits.length ? q.commits[q.commits.length-1] : null; }
   function baselineFor(p){
     const qs = (STATE.quarters||[]).filter(q=>latestCommit(q)).sort((a,b)=>String(b.label).localeCompare(String(a.label)));
@@ -2687,30 +2692,31 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
     const label = UI.qtr || quarterOf(todayStr());
     const v = id => { const el = document.getElementById(id); return el ? el.value.trim() : ''; };
     const err = msg => { UI.qtrError = msg; render(); };
-    const bl = v('qBl'), by = v('qBy'), rationale = v('qRationale');
+    const bl = qtrBl(), by = v('qBy'), rationale = v('qRationale');
     if(!rosterReady()) return err('Set up the leadership roster first: each business line needs a named top product leader and top engineering leader.');
     const rows = cutRows(), c = cutState(rows), sc = cutScenario(rows, c.n, c.pins);
-    let q = getQuarter(label);
+    let q = getQuarter(label, bl);
     const prior = latestCommit(q);
     if(q && q.pending && q.pending.status==='pending') return err('A proposal is already awaiting approval. Decide it or withdraw it first.');
     if(!bl || !leaderFor(bl,'product') || !leaderFor(bl,'engineering')) return err('Choose a business line that has both a top product leader and a top engineering leader on the roster.');
     if(!by) return err('Enter your name as the proposer.');
-    if(!sc.funded.length) return err('Nothing is funded in this scenario. Move the cut line before proposing.');
+    const fundedBl = sc.funded.filter(r=>r.p.businessLine===bl), cutBl = sc.cut.filter(r=>r.p.businessLine===bl);
+    if(!fundedBl.length) return err('No program of '+bl+' is funded in this scenario. Move the cut line, or assign programs to this business line, before proposing.');
     if(prior && !rationale) return err('A rationale is required to re-baseline a committed quarter.');
     const flags = sc.warnings.filter(w=>w.level==='red' || /cap\./.test(w.text));
     if(flags.length && !window.confirm('This scenario has serious knock-on effects:\n- '+flags.map(w=>w.text).join('\n- ')+'\n\nPropose it anyway? Both leaders will see these.')) return;
-    if(!q){ q = {id:uid('qt'), label, commits:[]}; STATE.quarters = (STATE.quarters||[]).concat([q]); }
+    if(!q){ q = {id:uid('qt'), label, businessLine:bl, commits:[]}; STATE.quarters = (STATE.quarters||[]).concat([q]); }
     q.pending = {id:uid('pc'), status:'pending', businessLine:bl, proposedBy:by, rationale, date:todayStr(), approvals:{product:null, engineering:null},
       commit:{rationale, date:todayStr(), businessLine:bl,
-        baseline: sc.funded.map(r=>({programId:r.p.id, name:r.p.name, end:r.p.endDate||'', budget:r.p.budget||'', score:r.scored?r.score:null,
+        baseline: fundedBl.map(r=>({programId:r.p.id, name:r.p.name, end:r.p.endDate||'', budget:r.p.budget||'', score:r.scored?r.score:null,
           allocations:(r.p.tpmAllocations||[]).map(a=>({tpmId:a.tpmId, name:(getTpm(a.tpmId)||{}).name||'TPM', pct:Number(a.pct)||0}))})),
-        cut: sc.cut.map(r=>({programId:r.p.id, name:r.p.name})), summary: cutSummary(sc),
+        cut: cutBl.map(r=>({programId:r.p.id, name:r.p.name})), summary: cutSummary(sc),
         warnings: sc.warnings.filter(w=>w.level!=='info').map(w=>w.text), acknowledged: flags.length>0}};
     audit({type:'planning', entityId:'', entity:'Quarter '+label, action:'Quarter '+(prior?'re-baseline':'commit')+' proposed: '+label, before:prior?(prior.baseline.length+' funded'):'', after:q.pending.commit.baseline.length+' funded, '+q.pending.commit.cut.length+' not funded; awaiting product and engineering leaders of '+bl, reason:by+(rationale?': '+rationale:'')});
     UI.qtrError = null; saveState(); render();
   }
   function decideQuarter(role, decision){
-    const q = getQuarter(UI.qtr), pc = q && q.pending; if(!pc || pc.status!=='pending') return;
+    const q = getQuarter(UI.qtr, qtrBl()), pc = q && q.pending; if(!pc || pc.status!=='pending') return;
     const v = id => { const el = document.getElementById(id); return el ? el.value.trim() : ''; };
     const err = msg => { UI.qtrError = msg; render(); };
     const leader = leaderFor(pc.businessLine, role);
@@ -2730,7 +2736,7 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
     UI.qtrError = null; saveState(); render();
   }
   function withdrawQuarter(){
-    const q = getQuarter(UI.qtr), pc = q && q.pending; if(!pc) return;
+    const q = getQuarter(UI.qtr, qtrBl()), pc = q && q.pending; if(!pc) return;
     const v = id => { const el = document.getElementById(id); return el ? el.value.trim() : ''; };
     const by = v('qpWdBy'), reason = v('qpWdReason');
     if(!by || !reason){ UI.qtrError = 'A name and a reason are required to withdraw a proposal.'; return render(); }
@@ -2755,7 +2761,7 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
     });
   }
   function saveQuarterReview(){
-    const label = UI.qtr, q = getQuarter(label), cm = latestCommit(q);
+    const label = UI.qtr, q = getQuarter(label, qtrBl()), cm = latestCommit(q);
     const v = id => { const el = document.getElementById(id); return el ? el.value.trim() : ''; };
     const by = v('qrBy'), learned = v('qrLearned');
     if(!cm) return;
@@ -3034,7 +3040,8 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
     const mk = (name, title, role, bl) => ({id:uid('ld'), name, title, role, businessLine:bl, added:todayStr(), addedBy:'sample', sample:true});
     STATE.leaders = [mk('Sample Chief Product Officer','Chief Product Officer','executive',''), mk('Sample Product Lead A','Head of Product','product','Consumer'), mk('Sample Engineering Lead A','Head of Engineering','engineering','Consumer'),
       mk('Sample Product Lead B','Head of Product','product','Platform'), mk('Sample Engineering Lead B','Head of Engineering','engineering','Platform')];
-    audit({type:'planning', entity:'Leadership roster', action:'Sample roster loaded', before:'', after:'5 sample leaders, 2 business lines', reason:'To try the prototype; replace with real names'});
+    let n = 0; STATE.programs.forEach(x=>{ if(!x.businessLine && x.phase!=='Closed'){ x.businessLine = n%2 ? 'Platform' : 'Consumer'; n++; } });
+    audit({type:'planning', entity:'Leadership roster', action:'Sample roster loaded', before:'', after:'5 sample leaders, 2 business lines; '+n+' open program(s) given a sample business line', reason:'To try the prototype; replace with real names'});
     saveState(); render();
   }
   function renderRoster(){
@@ -3153,7 +3160,9 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
   function renderQuarterly(){
     const label = UI.qtr || quarterOf(todayStr());
     UI.qtr = label;
-    const q = getQuarter(label), cm = latestCommit(q);
+    ensureQuarterBL();
+    const bl = qtrBl(), q = getQuarter(label, bl), cm = latestCommit(q);
+    const unassigned = STATE.programs.filter(x=>x.phase!=='Closed' && !x.businessLine).length;
     const rows = cutRows(), c = cutState(rows);
     const pendingIntake = (STATE.intake||[]).filter(i=>i.status==='pending').length;
     const okrs = {}; rows.forEach(r=>{ if(r.okr) okrs[r.okr] = (okrs[r.okr]||0)+1; });
@@ -3168,7 +3177,7 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
     const blOpts = rosterBLs().filter(b=>leaderFor(b,'product') && leaderFor(b,'engineering')).map(b=>'<option>'+escHtml(b)+'</option>').join('');
     const commitCard = pc ? `
       <div class="card" style="margin-top:6px;border-color:var(--amber);">
-        <div style="font-family:var(--disp);font-weight:600;font-size:14px;margin-bottom:4px;">Step 4: ${cm ? 'Re-baseline' : 'Commit'} ${label} <span class="tag" style="color:var(--amber);border-color:var(--amber);">AWAITING BOTH LEADERS</span></div>
+        <div style="font-family:var(--disp);font-weight:600;font-size:14px;margin-bottom:4px;">Step 4: ${cm ? 'Re-baseline' : 'Commit'} ${label}, ${escHtml(pc.businessLine)} <span class="tag" style="color:var(--amber);border-color:var(--amber);">AWAITING BOTH LEADERS</span></div>
         <div style="font-size:12px;color:var(--text-faint);margin-bottom:8px;">Proposed ${pc.date} by ${escHtml(pc.proposedBy)} for ${escHtml(pc.businessLine)}. It freezes this funded set as it stood when proposed (${pc.commit.baseline.length} funded: ${escHtml(pc.commit.baseline.map(x=>x.name).join(', '))}; ${pc.commit.cut.length} not funded: ${escHtml(pc.commit.cut.map(x=>x.name).join(', ')||'none')}). Changing the cut line now does not change this proposal.${pc.rationale?' Rationale: '+escHtml(pc.rationale):''} Both leaders must approve; it is a shared commitment.</div>
         ${pc.commit.warnings.length ? `<div style="font-size:12px;color:var(--text-muted);margin-bottom:8px;">Knock-on effects the leaders are approving: ${escHtml(pc.commit.warnings.join(' '))}</div>` : ''}
         ${UI.qtrError ? `<div style="border:1px solid var(--red);background:rgba(225,90,90,0.07);border-radius:8px;padding:8px 12px;margin-bottom:10px;font-size:12.5px;">${escHtml(UI.qtrError)}</div>` : ''}
@@ -3176,10 +3185,10 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
         <details style="margin-top:10px;"><summary style="cursor:pointer;font-size:12.5px;color:var(--text-muted);">Withdraw this proposal</summary><div class="grid2" style="margin-top:8px;"><div><label>Your name</label><input id="qpWdBy"></div><div><label>Reason</label><input id="qpWdReason"></div></div><button class="btn small" data-action="qp-withdraw">Withdraw</button></details>
       </div>` : `
       <div class="card" style="margin-top:6px;">
-        <div style="font-family:var(--disp);font-weight:600;font-size:14px;margin-bottom:4px;">Step 4: Propose ${cm ? 'a re-baseline of' : 'the commit for'} ${label}</div>
-        <div style="font-size:12px;color:var(--text-faint);margin-bottom:10px;">Proposes the funded set above (${rows.length ? cutScenario(rows, c.n, c.pins).funded.length : 0} program(s)). It is committed only when the top product leader and the top engineering leader of the business line both approve, so it is a shared commitment. Approval freezes each program's end date, budget and TPM allocation as the baseline. Nothing is cancelled or defunded; programs not funded stay as they are. Programs are not tagged to business lines yet, so the proposal covers the whole funded set in this app.</div>
+        <div style="font-family:var(--disp);font-weight:600;font-size:14px;margin-bottom:4px;">Step 4: Propose ${cm ? 'a re-baseline of' : 'the commit for'} ${label}, ${escHtml(bl||'no business line')}</div>
+        <div style="font-size:12px;color:var(--text-faint);margin-bottom:10px;">Proposes the funded set above (${rows.length ? cutScenario(rows, c.n, c.pins).funded.length : 0} program(s)). It is committed only when the top product leader and the top engineering leader of the business line both approve, so it is a shared commitment. Approval freezes each program's end date, budget and TPM allocation as the baseline. Nothing is cancelled or defunded; programs not funded stay as they are. Only the programs assigned to ${escHtml(bl||'this business line')} are frozen in this commit; the cut line, TPM capacity and warnings are portfolio-wide because TPMs are shared.${unassigned?' '+unassigned+' open program(s) have no business line and are not in any commit.':''}</div>
         ${UI.qtrError ? `<div style="border:1px solid var(--red);background:rgba(225,90,90,0.07);border-radius:8px;padding:8px 12px;margin-bottom:10px;font-size:12.5px;">${escHtml(UI.qtrError)}</div>` : ''}
-        <div class="grid2"><div><label>Business line (from the roster)</label><select id="qBl">${blOpts || '<option value="">None ready on the roster</option>'}</select></div><div><label>Proposed by (your name)</label><input id="qBy"></div></div>
+        <div class="grid2"><div><label>Business line (chosen at the top)</label><div style="padding:8px 0;font-size:13px;">${escHtml(bl||'None ready on the roster')}</div></div><div><label>Proposed by (your name)</label><input id="qBy"></div></div>
         <label>Rationale <span style="color:var(--text-faint);font-weight:400;">${cm ? '(required to re-baseline)' : '(optional for the first commit)'}</span></label>
         <textarea id="qRationale" placeholder="What is proposed and why?"></textarea>
         <button class="btn small" data-action="quarter-commit">${cm ? 'Propose re-baseline of '+label : 'Propose commit for '+label}</button>
@@ -3207,7 +3216,7 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
         </tr>`;
       }).join('');
       const inBase = {}; cm.baseline.forEach(b=>{ inBase[b.programId] = true; }); cm.cut.forEach(x=>{ inBase[x.programId] = true; });
-      const added = rows.filter(r=>!inBase[r.p.id]);
+      const added = rows.filter(r=>!inBase[r.p.id] && r.p.businessLine===bl);
       const deferred = cm.cut.map(x=>getProgram(x.programId)).filter(p=>p && p.phase!=='Closed');
       run = `
         <div class="card">
@@ -3228,8 +3237,10 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
       <div class="card" style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;">
         <label style="margin:0;">Quarter</label>
         <select id="qtrSel" style="width:170px;margin:0;">${opts}</select>
+        <label style="margin:0;">Business line</label>
+        <select id="qtrBl" style="width:170px;margin:0;">${blReady().map(b=>'<option '+(b===bl?'selected':'')+'>'+escHtml(b)+'</option>').join('') || '<option value="">None ready</option>'}</select>
         <span class="tag" style="color:${status.c};border-color:${status.c};">${status.t}</span>
-        <span style="font-size:11.5px;color:var(--text-faint);">Quarters are calendar quarters.</span>
+        <span style="font-size:11.5px;color:var(--text-faint);">Quarters are calendar quarters. ${unassigned?unassigned+' open program(s) have no business line.':''}</span>
       </div>
       ${renderRoster()}
       ${renderRebalance()}
@@ -3341,6 +3352,7 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
             <div><label>Start</label><input name="startDate" type="month"></div>
             <div><label>End</label><input name="endDate" type="month"></div>
           </div>
+          <label>Business line</label>${blSelect('businessLine','')}
           <label>Budget</label><input name="budget" placeholder="e.g. $1.2M">
           <button class="btn" type="submit">Add Program</button>
         </form>
@@ -3607,6 +3619,7 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
         <form id="newIntakeForm">
           <label>Program / Idea Name</label><input name="name" required>
           <label>Requested By</label><input name="requestedBy">
+          <label>Business line</label>${blSelect('businessLine','')}
 
           <label>Value Proposition <span style="color:var(--text-faint);font-weight:400;">(business impact \u2014 required)</span></label>
           <textarea name="valueProp" required placeholder="e.g. This release will impact 50% of our existing customer base, add ~200 new customers, and drive ~$10M net new revenue by end of 2027."></textarea>
@@ -3847,6 +3860,7 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
               <div><label>Start</label><input name="startDate" type="month" value="${p.startDate||''}"></div>
               <div><label>End</label><input name="endDate" type="month" value="${p.endDate||''}"></div>
             </div>
+            <label>Business line</label>${blSelect('businessLine', p.businessLine||'')}
             <label>Budget</label><input name="budget" value="${p.budget||''}">
             <button class="btn" type="submit">Save Changes</button>
           </form>
@@ -4163,7 +4177,7 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
       const p = {
         id: uid('prg'), name: fd.get('name'), sponsor: fd.get('sponsor'), objective: fd.get('objective'),
         phase: fd.get('phase'), status: fd.get('status'), startDate: fd.get('startDate'), endDate: fd.get('endDate'),
-        budget: fd.get('budget'), tpmAllocations: [], artifacts: {},
+        budget: fd.get('budget'), businessLine: fd.get('businessLine')||'', tpmAllocations: [], artifacts: {},
         okrTied:'no', okrName:'', size:'M', teams:[], global:false, complexity:'Low',
         initiativeType:'Product', customerImpactPct:'', newCustomers:'', netNewRevenue:'',
         existingCustomerCoveragePct:'', customersAtRiskPct:'', revenueAtRisk:'', qualityDimensions:[],
@@ -4183,7 +4197,7 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
       const probe = {id:'new', name:fd.get('name'), description:fd.get('description'), valueProp:fd.get('valueProp')};
       const similar = findSimilar(probe);
       if(similar.length && !window.confirm('This looks similar to: '+similar.map(m=>m.name+' ('+m.score+'%)').join(', ')+'. Submit anyway?')) return;
-      STATE.intake.push({id:uid('in'), name:fd.get('name'), requestedBy:fd.get('requestedBy'), executiveSponsor:'', description:fd.get('description'), priority:fd.get('priority'), status:'pending', submittedDate: todayStr(),
+      STATE.intake.push({id:uid('in'), name:fd.get('name'), requestedBy:fd.get('requestedBy'), businessLine:fd.get('businessLine')||'', executiveSponsor:'', description:fd.get('description'), priority:fd.get('priority'), status:'pending', submittedDate: todayStr(),
         valueProp: fd.get('valueProp'), initiativeType: fd.get('initiativeType')||'Product',
         requirements:'', successCriteria:'', scopeIn:'', scopeOut:'', constraints:'', knownRisks:'', budgetEstimate:'',
         contentDraftSource:null, agentContentDraft:null,
@@ -4254,7 +4268,7 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
         valueProp: item.valueProp || '', technicalScope: item.description || '',
         requirements: item.requirements || '', successCriteria: item.successCriteria || '',
         scopeIn: item.scopeIn || '', scopeOut: item.scopeOut || '', constraints: item.constraints || '', knownRisks: item.knownRisks || '',
-        phase:'Discovery', status:'green', budget: item.budgetEstimate || '', startDate:'', endDate:'',
+        phase:'Discovery', status:'green', businessLine: item.businessLine || '', budget: item.budgetEstimate || '', startDate:'', endDate:'',
         tpmAllocations: tpmId ? [{tpmId, pct}] : [],
         artifacts:{},
         okrTied: item.okrTied, okrName: item.okrName, size: item.size, teams: item.teams, global: item.global, complexity: item.complexity,
@@ -4337,7 +4351,7 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
         name: fd.get('name'), sponsor: fd.get('sponsor'), objective: fd.get('objective'), valueProp: fd.get('valueProp'),
         requirements: fd.get('requirements'), successCriteria: fd.get('successCriteria'), scopeIn: fd.get('scopeIn'), scopeOut: fd.get('scopeOut'), constraints: fd.get('constraints'), knownRisks: fd.get('knownRisks'),
         phase: fd.get('phase'), status: fd.get('status'), startDate: fd.get('startDate'),
-        endDate: fd.get('endDate'), budget: fd.get('budget')
+        endDate: fd.get('endDate'), budget: fd.get('budget'), businessLine: fd.get('businessLine')||''
       });
       if(p.phase !== oldPhase){
         p.gateLog = p.gateLog || [];
@@ -4543,6 +4557,7 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
     if(t.id==='actorInput'){ STATE.actor = t.value.trim(); saveState(); }
     else if(t.id==='auditType'){ UI.auditFilter.type = t.value; render(); }
     else if(t.id==='auditQuery'){ UI.auditFilter.q = t.value; render(); }
+    else if(t.id==='qtrBl'){ UI.qtrBl = t.value; UI.qtrError = null; UI.qtrReviewError = null; render(); }
     else if(t.id==='qtrSel'){ UI.qtr = t.value; UI.qtrError = null; UI.qtrReviewError = null; render(); }
     else if(t.id==='cutN'){ const c = cutState(cutRows()); c.n = Number(t.value)||0; render(); }
     else if(t.id==='cutCeiling'){ const c = cutState(cutRows()); c.ceiling = t.value; }
