@@ -490,6 +490,7 @@
     (STATE.programs||[]).forEach(ensureFinancials);
     (STATE.programs||[]).forEach(ensureChangeData);
     (STATE.programs||[]).forEach(ensureChangeHistory);
+    (STATE.programs||[]).forEach(ensureBenefitsData);
     STATE.auditLog = STATE.auditLog || [];
     ensureAuditSamples();
     ensureOnboarding();
@@ -1567,6 +1568,153 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
       </div>`;
   }
 
+  // ---------------- Benefits realization ----------------
+  // Closes the loop on intake: the value a program promised (its value fields) is compared with what is
+  // measured afterwards. Rule-based, no agent. Measurements are entered by people and kept as an
+  // append-only series; realization is the latest measurement against the promise.
+  const BEN_REALIZED = 90, BEN_PARTIAL = 60;
+  function benefitDefs(p){
+    if(p.initiativeType==='Platform') return [
+      {key:'coverage', label:'Service coverage achieved', unit:'pct', promised:Number(p.existingCustomerCoveragePct)||0, hint:'% of existing customers or services now covered'},
+      {key:'risk', label:'Customers still at risk of churn', unit:'pct', promised:Number(p.customersAtRiskPct)||0, lowerBetter:true, hint:'% still at risk now (promised: the at-risk share removed)'},
+      {key:'protected', label:'Revenue protected', unit:'money', promised:parseRevenue(p.revenueAtRisk), hint:'revenue no longer at risk, e.g. $5M'}
+    ];
+    return [
+      {key:'impact', label:'Existing customers impacted', unit:'pct', promised:Number(p.customerImpactPct)||0, hint:'% of the existing base reached'},
+      {key:'newcust', label:'New customers', unit:'num', promised:Number(p.newCustomers)||0, hint:'count of new customers won'},
+      {key:'revenue', label:'Net new revenue', unit:'money', promised:parseRevenue(p.netNewRevenue), hint:'e.g. $2M'}
+    ];
+  }
+  function benFmt(def, v){
+    if(v===null || v===undefined || v==='') return '\u2014';
+    if(def.unit==='money') return fmtMoney(Number(v));
+    if(def.unit==='pct') return Number(v)+'%';
+    return String(Number(v));
+  }
+  function benParse(def, s){
+    const t = String(s||'').trim();
+    if(!t) return null;
+    if(def.unit==='money'){ const n = parseRevenue(t); return n>0 ? n : (/^0+$/.test(t.replace(/[$,\s.]/g,'')) ? 0 : null); }
+    const n = Number(t.replace(/%/g,''));
+    return isNaN(n) ? null : n;
+  }
+  function benefitMetrics(p){
+    const defs = benefitDefs(p);
+    const ms = ((p.benefits||{}).measurements||[]).slice().sort((a,b)=>String(a.date).localeCompare(String(b.date)));
+    const last = ms.length ? ms[ms.length-1] : null;
+    const rows = defs.map(d=>{
+      const actual = last && last.values && last.values[d.key]!==undefined && last.values[d.key]!==null ? Number(last.values[d.key]) : null;
+      let pct = null;
+      if(actual!==null && d.promised>0){
+        pct = d.lowerBetter ? Math.round((d.promised-actual)/d.promised*100) : Math.round(actual/d.promised*100);
+      }
+      return Object.assign({}, d, {actual, pct});
+    });
+    const scored = rows.filter(r=>r.pct!==null);
+    const overall = scored.length ? Math.round(scored.reduce((a,r)=>a+Math.max(0,Math.min(100,r.pct)),0)/scored.length) : null;
+    const status = overall===null ? null : (overall>=BEN_REALIZED ? {t:'realized', c:'var(--green)'} : (overall>=BEN_PARTIAL ? {t:'partly realized', c:'var(--amber)'} : {t:'behind promise', c:'var(--red)'}));
+    const money = rows.find(r=>r.unit==='money');
+    return {rows, last, measurements:ms, overall, status, money, count:ms.length};
+  }
+  function ensureBenefitsData(p){
+    if(p.benefits !== undefined) return;
+    p.benefits = {measurements:[]};
+    if((p.name||'').indexOf('Atlas')===0){
+      p.benefits.measurements.push({id:uid('bn'), sample:true, date:'2026-11-30', by:'Platform TPM', interim:true,
+        values:{coverage:45, risk:48, protected:4000000}, note:'Interim read after the first two services cut over. Illustrative sample, not a real measurement.'});
+    }
+  }
+  function addBenefitMeasurement(p){
+    const v = id => { const el = document.getElementById(id); return el ? el.value.trim() : ''; };
+    const err = msg => { UI.benError = msg; render(); };
+    const date = v('bnDate'), by = v('bnBy');
+    if(!date) return err('Pick the measurement date.');
+    if(!by) return err('Enter who took the measurement.');
+    const values = {}; let any = false;
+    benefitDefs(p).forEach((d,i)=>{ const n = benParse(d, v('bnV'+i)); if(n!==null){ values[d.key] = n; any = true; } });
+    if(!any) return err('Enter at least one measured value.');
+    const status = (p.phase==='Closed' || p.phase==='Closing') ? false : true;
+    p.benefits = p.benefits || {measurements:[]};
+    const rec = {id:uid('bn'), date, by, values, interim:status, note:v('bnNote')};
+    p.benefits.measurements.push(rec);
+    const bm = benefitMetrics(p);
+    audit({type:'benefits', entityId:p.id, entity:p.name, action:'Benefits measured'+(status?' (interim)':''), before:'', after:bm.overall===null ? 'recorded' : (bm.overall+'% of promise realized'), reason:rec.note || ('Measured by '+by)});
+    UI.benError = null; saveState(); render();
+  }
+  function renderBenefits(p){
+    const bm = benefitMetrics(p);
+    const defs = benefitDefs(p);
+    const sampleNote = bm.measurements.some(x=>x.sample) ? `<div style="border:1px solid var(--border);background:var(--surface-2);border-radius:8px;padding:8px 12px;margin-bottom:12px;font-size:12px;color:var(--text-muted);">The measurement below is a labeled sample so you can see how this works. Add your own to replace the picture.</div>` : '';
+    const closeNote = ((p.phase==='Closed' || p.phase==='Closing') && !bm.count) ? `<div style="border:1px solid var(--amber);background:rgba(220,160,40,0.07);border-radius:8px;padding:8px 12px;margin-bottom:12px;font-size:12.5px;">This program is ${p.phase} and has no benefits measurement yet. The value it promised at intake has not been checked.</div>` : '';
+    const head = bm.status ? `<span class="tag" style="color:${bm.status.c};border-color:${bm.status.c};">${bm.status.t}</span> <span style="font-family:var(--mono);font-size:20px;font-weight:600;">${bm.overall}%</span> <span style="font-size:12px;color:var(--text-faint);">of promise realized, as of ${bm.last.date}${bm.last.interim?' (interim)':''}</span>` : `<span style="font-size:12.5px;color:var(--text-muted);">No measurements yet. Record one below to compare against what was promised at intake.</span>`;
+    const metricRows = bm.rows.map(r=>`
+      <tr>
+        <td>${r.label}</td>
+        <td style="font-family:var(--mono);">${benFmt(r, r.promised||null)}</td>
+        <td style="font-family:var(--mono);">${benFmt(r, r.actual)}</td>
+        <td style="width:34%;">${r.pct===null ? '<span style="color:var(--text-faint);font-size:12px;">not measured</span>' : `<div style="display:flex;align-items:center;gap:8px;"><div class="barwrap" style="flex:1;"><div class="bar" style="width:${Math.max(0,Math.min(100,r.pct))}%;background:${r.pct>=BEN_REALIZED?'var(--green)':(r.pct>=BEN_PARTIAL?'var(--amber)':'var(--red)')};"></div></div><span style="font-family:var(--mono);font-size:12px;width:44px;text-align:right;">${r.pct}%</span></div>`}</td>
+      </tr>`).join('');
+    const hist = bm.measurements.slice().reverse().map(x=>`
+      <tr>
+        <td style="font-family:var(--mono);font-size:11.5px;white-space:nowrap;">${escHtml(x.date)}${x.sample?' <span class="tag">sample</span>':''}${x.interim?' <span class="tag">interim</span>':''}</td>
+        <td style="font-size:12.5px;">${escHtml(x.by)}</td>
+        <td style="font-size:12px;">${defs.map(d=>d.label+': '+benFmt(d, (x.values||{})[d.key])).join('<br>')}</td>
+        <td style="font-size:12px;color:var(--text-muted);">${escHtml(x.note||'')}</td>
+      </tr>`).join('') || `<tr><td colspan="4" style="color:var(--text-faint);">No measurements yet.</td></tr>`;
+    const inputs = defs.map((d,i)=>`<div><label>${d.label}</label><input id="bnV${i}" placeholder="${d.hint}"></div>`).join('');
+    return `
+      <div style="font-size:12.5px;color:var(--text-muted);margin-bottom:12px;">Benefits realization checks, after delivery, whether the value promised at intake was actually achieved. The promise is this program's value fields (${p.initiativeType==='Platform'?'Platform':'Product'} initiative). Measurements are entered by people and kept as a series; nothing here is measured automatically.</div>
+      ${sampleNote}${closeNote}
+      <div class="card">
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px;">${head}</div>
+        <table>
+          <thead><tr><th>Measure</th><th>Promised at intake</th><th>Latest measured</th><th>Realized</th></tr></thead>
+          <tbody>${metricRows}</tbody>
+        </table>
+        <div style="font-size:11.5px;color:var(--text-faint);margin-top:8px;">Overall is the average of the measures that have both a promise and a measurement, each capped at 100%. Realized means ${BEN_REALIZED}% or more, partly realized ${BEN_PARTIAL}% or more, otherwise behind promise. These cut-offs are this prototype's rule, not a standard.</div>
+      </div>
+      <div class="card formcard" style="max-width:640px;">
+        <h3 style="margin:0 0 8px;font-family:var(--disp);font-size:15px;">Record a measurement</h3>
+        <div class="grid2"><div><label>Measurement date</label><input id="bnDate" type="date" value="${todayStr()}"></div><div><label>Measured by</label><input id="bnBy" value="${escHtml(STATE.actor||'')}"></div></div>
+        ${inputs}
+        <label>Note / source</label><textarea id="bnNote" placeholder="Where the numbers came from, caveats"></textarea>
+        ${UI.benError ? `<div style="border:1px solid var(--red);background:rgba(225,90,90,0.07);border-radius:8px;padding:8px 12px;margin-bottom:10px;font-size:12.5px;">${escHtml(UI.benError)}</div>` : ''}
+        <button class="btn small" data-action="benefit-add">Save measurement</button>
+        <div style="font-size:11.5px;color:var(--text-faint);margin-top:8px;">Measurements are append-only: record a new one to correct an old one. Leave a measure blank if it was not measured. Each save is logged in the Audit Log.</div>
+      </div>
+      <div class="card">
+        <h3 style="margin-top:0;font-family:var(--disp);font-size:14px;">Measurement History</h3>
+        <table>
+          <thead><tr><th>Date</th><th>By</th><th>Values</th><th>Note</th></tr></thead>
+          <tbody>${hist}</tbody>
+        </table>
+      </div>`;
+  }
+  function renderBenefitsRollup(){
+    const rows = STATE.programs.map(p=>({p, b:benefitMetrics(p)}));
+    const measured = rows.filter(x=>x.b.count);
+    const unmeasured = rows.length - measured.length;
+    const closedUnmeasured = rows.filter(x=>!x.b.count && (x.p.phase==='Closed' || x.p.phase==='Closing')).length;
+    const body = measured.length ? measured.map(x=>`
+      <tr class="rowlink" data-action="open-program" data-id="${x.p.id}" data-tab="benefits">
+        <td>${escHtml(x.p.name)}</td>
+        <td style="font-size:12px;color:var(--text-muted);">${x.p.initiativeType||'Product'}</td>
+        <td>${x.b.status ? `<span class="tag" style="color:${x.b.status.c};border-color:${x.b.status.c};">${x.b.status.t}</span>` : '\u2014'}</td>
+        <td style="font-family:var(--mono);">${x.b.overall===null?'\u2014':x.b.overall+'%'}</td>
+        <td style="font-family:var(--mono);font-size:12px;">${x.b.money ? benFmt(x.b.money, x.b.money.actual)+' of '+benFmt(x.b.money, x.b.money.promised||null) : '\u2014'}</td>
+        <td style="font-size:12px;white-space:nowrap;">${escHtml(x.b.last.date)}${x.b.last.sample?' <span class="tag">sample</span>':''}${x.b.last.interim?' <span class="tag">interim</span>':''}</td>
+      </tr>`).join('') : `<tr><td colspan="6" style="color:var(--text-faint);">No program has a benefits measurement yet.</td></tr>`;
+    return `
+      <div class="pagehead" style="margin-top:22px;margin-bottom:10px;"><h1 style="font-size:15px;">Benefits Realization</h1><p>Value promised at intake against value measured afterwards. Open a program's Benefits tab to record a measurement.</p></div>
+      <div class="card">
+        <table>
+          <thead><tr><th>Program</th><th>Type</th><th>Status</th><th>Realized</th><th>Revenue measure</th><th>Last measured</th></tr></thead>
+          <tbody>${body}</tbody>
+        </table>
+        <div style="font-size:11.5px;color:var(--text-faint);margin-top:8px;">${unmeasured} of ${rows.length} programs have no measurement yet${closedUnmeasured?'; '+closedUnmeasured+' of them are closing or closed, so their promised value has not been checked':''}.</div>
+      </div>`;
+  }
+
   // ---------------- Audit trail ----------------
   // Append-only (no edit or delete in the UI) record of who changed what, when, and why.
   // "Who" is the self-declared "Acting as" name: the app has no login. The log lives in the same
@@ -1620,7 +1768,7 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
     const f = UI.auditFilter || {type:'', q:''};
     const q = (f.q||'').toLowerCase();
     const rows = log.filter(e=>(!f.type || e.type===f.type) && (!q || (e.entity+' '+e.action+' '+e.actor+' '+e.before+' '+e.after+' '+e.reason).toLowerCase().indexOf(q)>=0));
-    const types = ['program','intake','tpm','gate','change','planning','finance','agent'];
+    const types = ['program','intake','tpm','gate','change','planning','benefits','finance','agent'];
     const fmt = ts => { const d = new Date(ts); const p2 = n=>String(n).padStart(2,'0'); return d.getFullYear()+'-'+p2(d.getMonth()+1)+'-'+p2(d.getDate())+' '+p2(d.getHours())+':'+p2(d.getMinutes()); };
     const body = rows.slice(0,200).map(e=>`
       <tr>
@@ -2137,6 +2285,7 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
       </div>
       ${priorityCard}
       ${renderOkrRollup()}
+      ${renderBenefitsRollup()}
       <div class="pagehead" style="margin-bottom:10px;"><h1 style="font-size:15px;">TPM Capacity</h1></div>
       <div class="card"><table><tbody>${tpmRows(STATE)}</tbody></table></div>
       ${renderCapacityHeatMap()}
@@ -2761,7 +2910,7 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
     {fn:'Dependency Management', owns:'Tracks what one program needs from another, and sequences work accordingly.', status:'Partial', proto:"Tracked within each program; no system-enforced graph linking one program's dependency to another's actual deliverable."},
     {fn:'Portfolio Reporting & Rollups', owns:'Gives leadership one aggregate view of portfolio health, not a dozen separate decks.', status:'Partial', proto:'A tracker shows per-program RAG/budget/TPM load, plus an OKR alignment rollup (% tied, % tied and metrics-consistent, budget by OKR, flagged mismatches). Financials roll up here too. No exportable reports yet.'},
     {fn:'Financial Management', owns:'Tracks budget vs. actuals, burn rate, and earned value across the portfolio.', status:'Partial', proto:'Budget vs. actuals, burn rate and runway, forecast at completion, and CPI/SPI per program and rolled up, plus a RAG-vs-financials disagreement flag. Built on manually entered monthly actuals and self-reported % complete (seed data is illustrative). No finance-system feed, cost categories, or phased forecasts.'},
-    {fn:'Benefits Realization', owns:'Confirms, after delivery, that the value promised at intake was actually achieved.', status:'Not Yet', proto:'The OKR Report is a point-in-time estimate at generation time; nothing closes the loop after launch.'},
+    {fn:'Benefits Realization', owns:'Confirms, after delivery, that the value promised at intake was actually achieved.', status:'Partial', proto:'Each program has a Benefits tab: the value promised at intake (customer impact, new customers, revenue, or for platform work coverage, churn risk and revenue protected) is compared with measurements people record after delivery, with a portfolio roll-up on the tracker. Measurements are entered by hand, with no connection to billing or analytics systems and no scheduled review.'},
     {fn:'Governance & Stage-Gates', owns:'Enforces formal go/no-go decisions at defined checkpoints, with documented exit criteria.', status:'Partial', proto:'Four phase gates with exit criteria (some checked from real program data, some attested by a human), a required approver and rationale, exceptions and holds, and a decision log; an agent drafts an advisory readiness memo. No role-based permissions, notifications, or configurable gate templates yet.'},
     {fn:'Change Control', owns:'Manages and documents changes to scope, schedule, or budget baselines.', status:'Partial', proto:"Schedule, budget, TPM-allocation and scope changes are requested against a program, checked against capacity and financials, and approved, returned or rejected by a named person. Each program keeps a full change log with discussion notes, resubmissions and decisions, alongside its other recorded edits. No baseline versioning or notifications yet, and scope changes are recorded rather than applied to the charter or plan."},
     {fn:'Audit & Compliance', owns:'Maintains a defensible record of who decided what, and when.', status:'Partial', proto:'Audit log of who, when, what changed (before and after) and why, for score overrides, program edits, intake decisions, allocations, financial entries, gate decisions and agent runs; filterable, with CSV download. "Who" is self-declared (no login) and the log is not tamper-proof; no retention policy or external audit export.'},
@@ -2887,7 +3036,7 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
   function renderProgramDetail(){
     const p = getProgram(UI.programId);
     if(!p){ UI.view='programs'; return renderProgramsList(); }
-    const tabs = [{key:'overview', label:'Overview'}, {key:'priority', label:'Priority'}, {key:'gates', label:'Stage Gates'}, {key:'change', label:'Change Control'+(pendingChanges(p)?' ('+pendingChanges(p)+')':'')}, {key:'financials', label:'Financials'}, ...ARTIFACT_TYPES];
+    const tabs = [{key:'overview', label:'Overview'}, {key:'priority', label:'Priority'}, {key:'gates', label:'Stage Gates'}, {key:'change', label:'Change Control'+(pendingChanges(p)?' ('+pendingChanges(p)+')':'')}, {key:'financials', label:'Financials'}, {key:'benefits', label:'Benefits'}, ...ARTIFACT_TYPES];
     const tabsHtml = tabs.map(t=>`<div class="tab ${UI.tab===t.key?'active':''}" data-action="set-tab" data-key="${t.key}">${t.label}</div>`).join('');
 
     let body = '';
@@ -2944,6 +3093,8 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
       `;
     } else if(UI.tab==='financials'){
       body = renderFinancials(p);
+    } else if(UI.tab==='benefits'){
+      body = renderBenefits(p);
     } else if(UI.tab==='gates'){
       body = renderGates(p);
     } else if(UI.tab==='change'){
@@ -3462,8 +3613,8 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
     else if(action==='tour-go'){ finishTour(); UI.view = el.dataset.view; UI.programId = null; render(); }
     else if(action==='toggle-dictation'){ toggleDictation(); }
     else if(action==='parse-transcript'){ parseTranscriptAndFill(); }
-    else if(action==='open-program'){ UI.view='programDetail'; UI.programId=el.dataset.id; UI.tab='overview'; UI.gateError=null; UI.gateDraft={approver:'',rationale:''}; render(); }
-    else if(action==='set-tab'){ UI.tab = el.dataset.key; UI.gateError = null; UI.changeError = null; render(); }
+    else if(action==='open-program'){ UI.view='programDetail'; UI.programId=el.dataset.id; UI.tab=el.dataset.tab||'overview'; UI.gateError=null; UI.gateDraft={approver:'',rationale:''}; render(); }
+    else if(action==='set-tab'){ UI.tab = el.dataset.key; UI.gateError = null; UI.changeError = null; UI.benError = null; render(); }
     else if(action==='gate-toggle'){
       const p = getProgram(UI.programId);
       if(p){ captureGateDraft(); p.gateChecks = p.gateChecks || {}; p.gateChecks[el.dataset.gate] = p.gateChecks[el.dataset.gate] || {}; p.gateChecks[el.dataset.gate][el.dataset.key] = !p.gateChecks[el.dataset.gate][el.dataset.key]; { const gd = GATES.find(x=>x.id===el.dataset.gate); const cr = gd && gd.criteria.find(c=>c.key===el.dataset.key); audit({type:'gate', entityId:p.id, entity:p.name, action:(p.gateChecks[el.dataset.gate][el.dataset.key]?'Attested':'Un-attested')+' criterion', after:(cr?cr.label:el.dataset.key)}); } UI.gateError = null; saveState(); render(); }
@@ -3474,6 +3625,7 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
     }
     else if(action==='change-submit'){ const p = getProgram(UI.programId); if(p) submitChange(p); }
     else if(action==='change-decide'){ const p = getProgram(UI.programId); if(p) decideChange(p, el.dataset.id, el.dataset.decision); }
+    else if(action==='benefit-add'){ const p = getProgram(UI.programId); if(p) addBenefitMeasurement(p); }
     else if(action==='cut-set'){
       const rows = cutRows(), c = cutState(rows);
       const mode = el.dataset.mode;
