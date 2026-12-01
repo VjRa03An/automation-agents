@@ -498,6 +498,7 @@
     ensureAuditSamples();
     ensureOnboarding();
     ensureRebalance();
+    ensureLeaders();
     if(!STATE.onboarding.tourSeen) UI.tour = {step:0};
     render();
   }
@@ -2685,10 +2686,12 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
     const v = id => { const el = document.getElementById(id); return el ? el.value.trim() : ''; };
     const err = msg => { UI.qtrError = msg; render(); };
     const approver = v('qApprover'), rationale = v('qRationale');
+    if(!rosterReady()) return err('Set up the leadership roster first: each business line needs a named top product leader and top engineering leader.');
     const rows = cutRows(), c = cutState(rows), sc = cutScenario(rows, c.n, c.pins);
     let q = getQuarter(label);
     const prior = latestCommit(q);
-    if(!approver) return err('Enter the approver\u2019s name. A commitment is attributed to a person.');
+    if(!approver) return err('Choose the approver. A commitment is attributed to a person.');
+    if(!leaderByName(approver)) return err('The approver must be a named leader on the roster.');
     if(!sc.funded.length) return err('Nothing is funded in this scenario. Move the cut line before committing.');
     if(prior && !rationale) return err('A rationale is required to re-baseline a committed quarter.');
     const flags = sc.warnings.filter(w=>w.level==='red' || /cap\./.test(w.text));
@@ -2929,6 +2932,8 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
     const v = id => { const el = document.getElementById(id); return el ? el.value.trim() : ''; };
     const d = {bl:v('rpBl'), by:v('rpBy'), cause:v('rpCause'), why:v('rpWhy')};
     UI.rpDraft = d;
+    if(!rosterBLs().length){ UI.rpError = 'Set up the leadership roster first, so the approvers are known.'; return render(); }
+    if(!leaderFor(d.bl,'product') || !leaderFor(d.bl,'engineering')){ UI.rpError = 'That business line needs a named top product leader and top engineering leader on the roster first.'; return render(); }
     if(!d.bl || !d.by || !d.why){ UI.rpError = 'The business line, the requester\u2019s name and the reason are all required.'; return render(); }
     STATE.rebalance.replans.push({id:uid('rp'), quarter:quarterOf(todayStr()), businessLine:d.bl, requestedBy:d.by, cause:d.cause, why:d.why, date:todayStr(), status:'pending', approvals:{product:null, engineering:null}});
     audit({type:'planning', entity:d.bl, action:'Full replan requested for '+quarterOf(todayStr()), before:'', after:'awaiting product and engineering approval', reason:d.by+': '+d.why});
@@ -2937,9 +2942,10 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
   function rbReplanDecide(id, role, decision){
     const rp = STATE.rebalance.replans.find(x=>x.id===id); if(!rp || rp.status!=='pending') return;
     const v = x => { const el = document.getElementById(x); return el ? el.value.trim() : ''; };
-    const by = v('rpName_'+id+'_'+role), note = v('rpNote_'+id+'_'+role);
+    const need = leaderFor(rp.businessLine, role);
+    const by = need ? need.name : '', note = v('rpNote_'+id+'_'+role);
     const err = m => { UI.rpError = m; render(); };
-    if(!by) return err('Enter the '+role+' leader\u2019s name. Each approval is attributed to a person.');
+    if(!by) return err('No '+role+' leader is on the roster for '+rp.businessLine+'. Add one first.');
     if(decision==='declined' && !note) return err('A reason is required to decline a replan.');
     const other = rp.approvals[role==='product'?'engineering':'product'];
     if(other && other.by.toLowerCase()===by.toLowerCase()) return err('The product and engineering approvals must come from two different people.');
@@ -2953,6 +2959,71 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
       audit({type:'planning', entity:rp.businessLine, action:'Full replan approved for '+rp.quarter, before:'', after:'both approvals in; rebalance counter reset', reason:'Product: '+rp.approvals.product.by+'; Engineering: '+rp.approvals.engineering.by});
     }
     UI.rpError = null; saveState(); render();
+  }
+  // ---------------- Leadership roster ----------------
+  // A named list of leaders. It is a prerequisite for committing a quarter and it decides who may approve a full replan.
+  // Each business line has one top product leader and one top engineering leader (different people). Executives may be listed too.
+  // Prototype limit: there is no login, so anyone using the app can edit the roster; the edits are logged with the name they give.
+  const LD_ROLES = {product:'Top product leader', engineering:'Top engineering leader', executive:'Executive (e.g. CPO)'};
+  function ensureLeaders(){ STATE.leaders = STATE.leaders || []; }
+  function rosterBLs(){ ensureLeaders(); const s = {}; STATE.leaders.forEach(l=>{ if(l.role!=='executive' && l.businessLine) s[l.businessLine] = true; }); return Object.keys(s).sort(); }
+  function leaderFor(bl, role){ ensureLeaders(); return STATE.leaders.find(l=>l.businessLine===bl && l.role===role) || null; }
+  function rosterReady(){ return rosterBLs().some(bl=>leaderFor(bl,'product') && leaderFor(bl,'engineering')); }
+  function leaderByName(name){ ensureLeaders(); const n = String(name||'').trim().toLowerCase(); return n ? STATE.leaders.find(l=>l.name.toLowerCase()===n) || null : null; }
+  function leaderLabel(l){ return l.name+', '+(l.title||LD_ROLES[l.role])+(l.businessLine?' ('+l.businessLine+')':''); }
+  function rosterAdd(){
+    ensureLeaders();
+    const v = id => { const el = document.getElementById(id); return el ? el.value.trim() : ''; };
+    const d = {name:v('ldName'), title:v('ldTitle'), role:v('ldRole'), bl:v('ldBl'), by:v('ldBy')};
+    UI.ldDraft = d;
+    const err = m => { UI.ldError = m; render(); };
+    if(!d.name || !d.by) return err('The leader\u2019s name and your own name are both required.');
+    if(d.role!=='executive' && !d.bl) return err('Enter the business line this leader heads.');
+    if(d.role!=='executive' && leaderFor(d.bl, d.role)) return err(d.bl+' already has a '+LD_ROLES[d.role].toLowerCase()+' ('+leaderFor(d.bl, d.role).name+'). Remove them first to replace them.');
+    const other = d.role==='product' ? 'engineering' : (d.role==='engineering' ? 'product' : null);
+    if(other && leaderFor(d.bl, other) && leaderFor(d.bl, other).name.toLowerCase()===d.name.toLowerCase()) return err('The product and engineering leaders of a business line must be different people.');
+    if(STATE.leaders.some(l=>l.name.toLowerCase()===d.name.toLowerCase() && l.role===d.role && (l.businessLine||'')===(d.role==='executive'?'':d.bl))) return err('That person is already on the roster in that role.');
+    STATE.leaders.push({id:uid('ld'), name:d.name, title:d.title, role:d.role, businessLine:d.role==='executive' ? '' : d.bl, added:todayStr(), addedBy:d.by});
+    audit({type:'planning', entity:'Leadership roster', action:'Leader added: '+d.name+' ('+LD_ROLES[d.role]+(d.bl&&d.role!=='executive'?', '+d.bl:'')+')', before:'', after:'on roster', reason:'Added by '+d.by});
+    UI.ldDraft = null; UI.ldError = null; saveState(); render();
+  }
+  function rosterRemove(){
+    const l = STATE.leaders.find(x=>x.id===UI.ldRem); if(!l) return;
+    const v = id => { const el = document.getElementById(id); return el ? el.value.trim() : ''; };
+    const by = v('ldRemBy'), reason = v('ldRemReason');
+    if(!by || !reason){ UI.ldError = 'A name and a reason are required to remove a leader.'; return render(); }
+    STATE.leaders = STATE.leaders.filter(x=>x.id!==l.id);
+    audit({type:'planning', entity:'Leadership roster', action:'Leader removed: '+l.name+' ('+LD_ROLES[l.role]+(l.businessLine?', '+l.businessLine:'')+')', before:'on roster', after:'', reason:by+': '+reason});
+    UI.ldRem = null; UI.ldError = null; saveState(); render();
+  }
+  function rosterSample(){
+    ensureLeaders();
+    if(STATE.leaders.length) return;
+    const mk = (name, title, role, bl) => ({id:uid('ld'), name, title, role, businessLine:bl, added:todayStr(), addedBy:'sample', sample:true});
+    STATE.leaders = [mk('Sample Chief Product Officer','Chief Product Officer','executive',''), mk('Sample Product Lead A','Head of Product','product','Consumer'), mk('Sample Engineering Lead A','Head of Engineering','engineering','Consumer'),
+      mk('Sample Product Lead B','Head of Product','product','Platform'), mk('Sample Engineering Lead B','Head of Engineering','engineering','Platform')];
+    audit({type:'planning', entity:'Leadership roster', action:'Sample roster loaded', before:'', after:'5 sample leaders, 2 business lines', reason:'To try the prototype; replace with real names'});
+    saveState(); render();
+  }
+  function renderRoster(){
+    ensureLeaders();
+    const ready = rosterReady(), dr = UI.ldDraft || {};
+    const rows = STATE.leaders.slice().sort((a,b)=>(a.businessLine||'~').localeCompare(b.businessLine||'~') || a.role.localeCompare(b.role)).map(l=>`<tr><td>${escHtml(l.name)}${l.sample?' <span class="tag">sample</span>':''}</td><td style="font-size:12.5px;">${escHtml(l.title||'')}</td><td style="font-size:12.5px;">${LD_ROLES[l.role]}</td><td style="font-size:12.5px;">${escHtml(l.businessLine||'All')}</td><td style="font-size:12px;">${UI.ldRem===l.id ? `<input id="ldRemBy" placeholder="Your name" style="margin-bottom:4px;"><input id="ldRemReason" placeholder="Reason" style="margin-bottom:4px;"><button class="btn small" data-action="ld-rem-save">Remove</button>` : `<span class="pillbtn" data-action="ld-rem-open" data-id="${l.id}">Remove\u2026</span>`}</td></tr>`).join('');
+    const roleSel = `<select id="ldRole">${Object.keys(LD_ROLES).map(k=>`<option value="${k}" ${(dr.role||'product')===k?'selected':''}>${LD_ROLES[k]}</option>`).join('')}</select>`;
+    return `
+      <div class="card" style="border-color:${ready?'var(--border)':'var(--amber)'};">
+        <div style="font-family:var(--disp);font-weight:600;font-size:14px;margin-bottom:4px;">Prerequisite: Leadership roster ${ready?'<span class="tag" style="color:var(--green);border-color:var(--green);">ready</span>':'<span class="tag" style="color:var(--amber);border-color:var(--amber);">needed before committing a quarter</span>'}</div>
+        <div style="font-size:12.5px;color:var(--text-muted);margin-bottom:8px;">A named list of the leaders who may approve. Each business line needs one top product leader and one top engineering leader, who must be different people. A quarter can only be committed by someone on this list, and a full replan can only be approved by the two leaders of its business line. OKR entry is not built yet; when it is, it will sit behind this roster too. Prototype limit: there is no login, so anyone using the app can edit the roster. Edits are logged with the name given, and a real product would restrict them to an administrator.</div>
+        ${UI.ldError ? `<div style="border:1px solid var(--red);background:rgba(225,90,90,0.07);border-radius:8px;padding:8px 12px;margin-bottom:8px;font-size:12.5px;">${escHtml(UI.ldError)}</div>` : ''}
+        ${rows ? `<table><thead><tr><th>Name</th><th>Title</th><th>Role</th><th>Business line</th><th></th></tr></thead><tbody>${rows}</tbody></table>` : '<div style="font-size:12.5px;color:var(--text-faint);">No leaders named yet.</div>'}
+        <details style="margin-top:10px;" ${(!ready||UI.ldDraft||UI.ldError)?'open':''}><summary style="cursor:pointer;font-size:12.5px;color:var(--text-muted);">Add a leader</summary>
+          <div class="grid2" style="margin-top:8px;"><div><label>Name</label><input id="ldName" value="${escHtml(dr.name||'')}"></div><div><label>Title</label><input id="ldTitle" value="${escHtml(dr.title||'')}" placeholder="e.g. VP Product, Consumer"></div></div>
+          <div class="grid2"><div><label>Role</label>${roleSel}</div><div><label>Business line (not needed for an executive)</label><input id="ldBl" value="${escHtml(dr.bl||'')}" placeholder="e.g. Consumer"></div></div>
+          <div class="grid2"><div><label>Added by (your name)</label><input id="ldBy" value="${escHtml(dr.by||'')}"></div><div></div></div>
+          <button class="btn small" data-action="ld-add">Add to roster</button>
+          ${STATE.leaders.length===0 ? ` <span class="pillbtn" data-action="ld-sample">Load a sample roster to try it</span>` : ''}
+        </details>
+      </div>`;
   }
   function rbCount(){ try{ const st = rbState(rbSignals()); return st.live.length + st.decl.length + (st.replan?1:0); }catch(e){ return 0; } }
   function renderRebalance(){
@@ -2985,12 +3056,12 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
     const ins = STATE.programs.filter(p=>p.phase!=='Closed' && p.phase!=='Execution').map(p=>({id:p.id, name:p.name})).concat((STATE.intake||[]).filter(i=>i.status==='pending').map(i=>({id:i.id, name:i.name+' (request)'})))
       .map(x=>`<label style="display:block;font-size:12px;font-weight:400;margin:2px 0;"><input type="checkbox" class="rbIn" value="${x.id}" ${(dr.started||[]).indexOf(x.id)>=0?'checked':''}> ${escHtml(x.name)}</label>`).join('') || '<div style="font-size:12px;color:var(--text-faint);">Nothing waiting to start.</div>';
     const rpDr = UI.rpDraft || {};
-    const roleBox = (rp, role) => { const a = rp.approvals[role]; return `<div style="border:1px solid var(--border);border-radius:8px;padding:8px 10px;"><div style="font-size:11.5px;color:var(--text-faint);margin-bottom:4px;">${RP_ROLES[role]}</div>${a ? `<div style="font-size:12.5px;"><span style="color:${a.decision==='approved'?'var(--green)':'var(--red)'};font-weight:600;">${a.decision==='approved'?'Approved':'Declined'}</span> by ${escHtml(a.by)} on ${a.date}${a.note?'<div style="color:var(--text-muted);">'+escHtml(a.note)+'</div>':''}</div>` : (rp.status==='pending' ? `<input id="rpName_${rp.id}_${role}" placeholder="Name and role" style="margin-bottom:4px;"><input id="rpNote_${rp.id}_${role}" placeholder="Note (required to decline)" style="margin-bottom:6px;"><button class="btn small" data-action="rp-approve" data-id="${rp.id}" data-role="${role}">Approve</button> <span class="pillbtn" data-action="rp-decline" data-id="${rp.id}" data-role="${role}">Decline</span>` : '<div style="font-size:12px;color:var(--text-faint);">Not needed.</div>')}</div>`; };
+    const roleBox = (rp, role) => { const a = rp.approvals[role]; return `<div style="border:1px solid var(--border);border-radius:8px;padding:8px 10px;"><div style="font-size:11.5px;color:var(--text-faint);margin-bottom:4px;">${RP_ROLES[role]}</div>${a ? `<div style="font-size:12.5px;"><span style="color:${a.decision==='approved'?'var(--green)':'var(--red)'};font-weight:600;">${a.decision==='approved'?'Approved':'Declined'}</span> by ${escHtml(a.by)} on ${a.date}${a.note?'<div style="color:var(--text-muted);">'+escHtml(a.note)+'</div>':''}</div>` : (rp.status==='pending' ? `${leaderFor(rp.businessLine, role) ? '<div style="font-size:12.5px;margin-bottom:4px;">Only <strong>'+escHtml(leaderFor(rp.businessLine, role).name)+'</strong> can give this approval.</div>' : '<div style="font-size:12px;color:var(--red);margin-bottom:4px;">No leader is on the roster for this role and business line.</div>'}<input id="rpNote_${rp.id}_${role}" placeholder="Note (required to decline)" style="margin-bottom:6px;"><button class="btn small" data-action="rp-approve" data-id="${rp.id}" data-role="${role}">Approve</button> <span class="pillbtn" data-action="rp-decline" data-id="${rp.id}" data-role="${role}">Decline</span>` : '<div style="font-size:12px;color:var(--text-faint);">Not needed.</div>')}</div>`; };
     const rpList = (R.replans||[]).slice().reverse().map(rp=>`<div style="border-top:1px solid var(--border);padding:10px 0;"><div style="font-size:12.5px;"><span class="tag" style="color:${rp.status==='approved'?'var(--green)':(rp.status==='declined'?'var(--red)':'var(--amber)')};border-color:currentColor;">${rp.status==='pending'?'AWAITING BOTH APPROVALS':rp.status.toUpperCase()}</span> <strong>${escHtml(rp.businessLine)}</strong>, ${rp.quarter} <span style="color:var(--text-faint);">requested ${rp.date} by ${escHtml(rp.requestedBy)}</span></div><div style="font-size:12px;color:var(--text-muted);margin:3px 0 8px;">${escHtml(rp.why)}</div><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px;">${roleBox(rp,'product')}${roleBox(rp,'engineering')}</div>${rp.status==='approved'?'<div style="font-size:11.5px;color:var(--text-faint);margin-top:6px;">Both approved. The rebalance counter has restarted. Re-baseline the quarter in step 4 below; the old baseline stays in the history. This tool records the decision; it does not pause any program.</div>':''}</div>`).join('');
     const replanBox = `<details style="margin-top:10px;" ${(UI.rpDraft||UI.rpError||(R.replans||[]).some(x=>x.status==='pending'))?'open':''}><summary style="cursor:pointer;font-size:12.5px;color:var(--text-muted);">Full replan: stop, replan the quarter, restart</summary>
-          <div style="font-size:12px;color:var(--text-faint);margin:8px 0;">A full replan needs two approvals from two different people: the top product leader and the top engineering leader for the business line. Names are self-declared in this prototype; there is no login to prove who approved.</div>
+          <div style="font-size:12px;color:var(--text-faint);margin:8px 0;">A full replan needs two approvals from two different people: the top product leader and the top engineering leader for the business line. Approvals are limited to the two named leaders on the roster, but there is no login, so the app cannot prove who clicked the button.</div>
           ${UI.rpError ? `<div style="border:1px solid var(--red);background:rgba(225,90,90,0.07);border-radius:8px;padding:8px 12px;margin-bottom:8px;font-size:12.5px;">${escHtml(UI.rpError)}</div>` : ''}
-          <div class="grid2"><div><label>Business line</label><input id="rpBl" value="${escHtml(rpDr.bl||'')}" placeholder="e.g. Consumer"></div><div><label>Requested by (name / role)</label><input id="rpBy" value="${escHtml(rpDr.by||'')}"></div></div>
+          <div class="grid2"><div><label>Business line (from the roster)</label><select id="rpBl">${rosterBLs().map(b=>'<option '+(rpDr.bl===b?'selected':'')+'>'+escHtml(b)+'</option>').join('') || '<option value="">None on the roster</option>'}</select></div><div><label>Requested by (name / role)</label><input id="rpBy" value="${escHtml(rpDr.by||'')}"></div></div>
           <div class="grid2"><div><label>Cause</label>${sel('rpCause', RB_CAUSES, rpDr.cause||'knowable')}</div><div></div></div>
           <label>Why a rebalance is no longer enough</label><textarea id="rpWhy">${escHtml(rpDr.why||'')}</textarea>
           <button class="btn small" data-action="rp-request">Request full replan</button>
@@ -3104,6 +3175,7 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
         <span class="tag" style="color:${status.c};border-color:${status.c};">${status.t}</span>
         <span style="font-size:11.5px;color:var(--text-faint);">Quarters are calendar quarters.</span>
       </div>
+      ${renderRoster()}
       ${renderRebalance()}
       <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:18px;">
         ${step(1,'Inputs', Object.keys(okrs).length+' OKRs in play; '+supply+' pts of capped TPM capacity')}
@@ -3127,7 +3199,7 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
         <div style="font-family:var(--disp);font-weight:600;font-size:14px;margin-bottom:4px;">Step 4: ${cm ? 'Re-baseline' : 'Commit'} ${label}</div>
         <div style="font-size:12px;color:var(--text-faint);margin-bottom:10px;">Commits the funded set above (${rows.length ? cutScenario(rows, c.n, c.pins).funded.length : 0} program(s)) and freezes each one's end date, budget and TPM allocation as the baseline. Nothing is cancelled or defunded; programs not funded stay as they are.</div>
         ${UI.qtrError ? `<div style="border:1px solid var(--red);background:rgba(225,90,90,0.07);border-radius:8px;padding:8px 12px;margin-bottom:10px;font-size:12.5px;">${escHtml(UI.qtrError)}</div>` : ''}
-        <div class="grid2"><div><label>Approver (name / role)</label><input id="qApprover" placeholder="e.g. Dennis, VP Engineering"></div><div></div></div>
+        <div class="grid2"><div><label>Approver (leader on the roster)</label><select id="qApprover"><option value="">Choose\u2026</option>${STATE.leaders.map(l=>'<option value="'+escHtml(l.name)+'">'+escHtml(leaderLabel(l))+'</option>').join('')}</select></div><div></div></div>
         <label>Rationale <span style="color:var(--text-faint);font-weight:400;">${cm ? '(required to re-baseline)' : '(optional for the first commit)'}</span></label>
         <textarea id="qRationale" placeholder="What was decided and why?"></textarea>
         <button class="btn small" data-action="quarter-commit">${cm ? 'Re-baseline '+label : 'Commit '+label}</button>
@@ -4313,6 +4385,10 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
     else if(action==='benefit-add'){ const p = getProgram(UI.programId); if(p) addBenefitMeasurement(p); }
     else if(action==='quarter-commit'){ commitQuarter(); }
     else if(action==='rb-declare'){ rbDeclare(); }
+    else if(action==='ld-add'){ rosterAdd(); }
+    else if(action==='ld-sample'){ rosterSample(); }
+    else if(action==='ld-rem-open'){ UI.ldRem = el.dataset.id; UI.ldError = null; render(); }
+    else if(action==='ld-rem-save'){ rosterRemove(); }
     else if(action==='rp-request'){ rbReplanRequest(); }
     else if(action==='rp-approve'){ rbReplanDecide(el.dataset.id, el.dataset.role, 'approved'); }
     else if(action==='rp-decline'){ rbReplanDecide(el.dataset.id, el.dataset.role, 'declined'); }
