@@ -2681,29 +2681,61 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
     }
     return null;
   }
+  // A quarter commit is shared: the top product leader and the top engineering leader of the business line must BOTH approve.
+  // Anyone may propose; the proposal freezes the funded set as it stood then, and that is exactly what gets committed.
   function commitQuarter(){
     const label = UI.qtr || quarterOf(todayStr());
     const v = id => { const el = document.getElementById(id); return el ? el.value.trim() : ''; };
     const err = msg => { UI.qtrError = msg; render(); };
-    const approver = v('qApprover'), rationale = v('qRationale');
+    const bl = v('qBl'), by = v('qBy'), rationale = v('qRationale');
     if(!rosterReady()) return err('Set up the leadership roster first: each business line needs a named top product leader and top engineering leader.');
     const rows = cutRows(), c = cutState(rows), sc = cutScenario(rows, c.n, c.pins);
     let q = getQuarter(label);
     const prior = latestCommit(q);
-    if(!approver) return err('Choose the approver. A commitment is attributed to a person.');
-    if(!leaderByName(approver)) return err('The approver must be a named leader on the roster.');
-    if(!sc.funded.length) return err('Nothing is funded in this scenario. Move the cut line before committing.');
+    if(q && q.pending && q.pending.status==='pending') return err('A proposal is already awaiting approval. Decide it or withdraw it first.');
+    if(!bl || !leaderFor(bl,'product') || !leaderFor(bl,'engineering')) return err('Choose a business line that has both a top product leader and a top engineering leader on the roster.');
+    if(!by) return err('Enter your name as the proposer.');
+    if(!sc.funded.length) return err('Nothing is funded in this scenario. Move the cut line before proposing.');
     if(prior && !rationale) return err('A rationale is required to re-baseline a committed quarter.');
     const flags = sc.warnings.filter(w=>w.level==='red' || /cap\./.test(w.text));
-    if(flags.length && !window.confirm('This scenario has serious knock-on effects:\n- '+flags.map(w=>w.text).join('\n- ')+'\n\nCommit anyway?')) return;
+    if(flags.length && !window.confirm('This scenario has serious knock-on effects:\n- '+flags.map(w=>w.text).join('\n- ')+'\n\nPropose it anyway? Both leaders will see these.')) return;
     if(!q){ q = {id:uid('qt'), label, commits:[]}; STATE.quarters = (STATE.quarters||[]).concat([q]); }
-    const commit = {version:q.commits.length+1, approver, rationale, date:todayStr(),
-      baseline: sc.funded.map(r=>({programId:r.p.id, name:r.p.name, end:r.p.endDate||'', budget:r.p.budget||'', score:r.scored?r.score:null,
-        allocations:(r.p.tpmAllocations||[]).map(a=>({tpmId:a.tpmId, name:(getTpm(a.tpmId)||{}).name||'TPM', pct:Number(a.pct)||0}))})),
-      cut: sc.cut.map(r=>({programId:r.p.id, name:r.p.name})), summary: cutSummary(sc),
-      warnings: sc.warnings.filter(w=>w.level!=='info').map(w=>w.text)};
-    q.commits.push(commit);
-    audit({type:'planning', entityId:'', entity:'Quarter '+label, action:'Quarter '+(prior?'re-baselined':'committed')+': '+label+' v'+commit.version, before:prior?(prior.baseline.length+' funded'):'', after:commit.baseline.length+' funded, '+commit.cut.length+' not funded ('+(commit.cut.map(x=>x.name).join(', ')||'none')+')', reason:(rationale||'Approver: '+approver)+(flags.length?' (knock-on effects acknowledged)':'')});
+    q.pending = {id:uid('pc'), status:'pending', businessLine:bl, proposedBy:by, rationale, date:todayStr(), approvals:{product:null, engineering:null},
+      commit:{rationale, date:todayStr(), businessLine:bl,
+        baseline: sc.funded.map(r=>({programId:r.p.id, name:r.p.name, end:r.p.endDate||'', budget:r.p.budget||'', score:r.scored?r.score:null,
+          allocations:(r.p.tpmAllocations||[]).map(a=>({tpmId:a.tpmId, name:(getTpm(a.tpmId)||{}).name||'TPM', pct:Number(a.pct)||0}))})),
+        cut: sc.cut.map(r=>({programId:r.p.id, name:r.p.name})), summary: cutSummary(sc),
+        warnings: sc.warnings.filter(w=>w.level!=='info').map(w=>w.text), acknowledged: flags.length>0}};
+    audit({type:'planning', entityId:'', entity:'Quarter '+label, action:'Quarter '+(prior?'re-baseline':'commit')+' proposed: '+label, before:prior?(prior.baseline.length+' funded'):'', after:q.pending.commit.baseline.length+' funded, '+q.pending.commit.cut.length+' not funded; awaiting product and engineering leaders of '+bl, reason:by+(rationale?': '+rationale:'')});
+    UI.qtrError = null; saveState(); render();
+  }
+  function decideQuarter(role, decision){
+    const q = getQuarter(UI.qtr), pc = q && q.pending; if(!pc || pc.status!=='pending') return;
+    const v = id => { const el = document.getElementById(id); return el ? el.value.trim() : ''; };
+    const err = msg => { UI.qtrError = msg; render(); };
+    const leader = leaderFor(pc.businessLine, role);
+    if(!leader) return err('No '+role+' leader is on the roster for '+pc.businessLine+'. Add one first.');
+    const note = v('qpNote_'+role);
+    if(decision==='declined' && !note) return err('A reason is required to decline.');
+    pc.approvals[role] = {by:leader.name, decision, note, date:todayStr()};
+    audit({type:'planning', entityId:'', entity:'Quarter '+q.label, action:'Quarter commit '+decision+' by '+role+' leader', before:'', after:leader.name, reason:note||'(no note)'});
+    const a = pc.approvals;
+    if(decision==='declined'){ pc.status = 'declined'; q.proposals = (q.proposals||[]).concat([pc]); q.pending = null; }
+    else if(a.product && a.engineering && a.product.decision==='approved' && a.engineering.decision==='approved'){
+      const prior = latestCommit(q);
+      const commit = Object.assign({}, pc.commit, {version:q.commits.length+1, approver:'Product: '+a.product.by+'; Engineering: '+a.engineering.by, approvers:{product:a.product.by, engineering:a.engineering.by}, proposedBy:pc.proposedBy, date:todayStr()});
+      q.commits.push(commit); pc.status = 'approved'; q.proposals = (q.proposals||[]).concat([pc]); q.pending = null;
+      audit({type:'planning', entityId:'', entity:'Quarter '+q.label, action:'Quarter '+(prior?'re-baselined':'committed')+': '+q.label+' v'+commit.version, before:prior?(prior.baseline.length+' funded'):'', after:commit.baseline.length+' funded, '+commit.cut.length+' not funded ('+(commit.cut.map(x=>x.name).join(', ')||'none')+')', reason:'Approved by '+commit.approver+(commit.rationale?': '+commit.rationale:'')+(commit.acknowledged?' (knock-on effects acknowledged)':'')});
+    }
+    UI.qtrError = null; saveState(); render();
+  }
+  function withdrawQuarter(){
+    const q = getQuarter(UI.qtr), pc = q && q.pending; if(!pc) return;
+    const v = id => { const el = document.getElementById(id); return el ? el.value.trim() : ''; };
+    const by = v('qpWdBy'), reason = v('qpWdReason');
+    if(!by || !reason){ UI.qtrError = 'A name and a reason are required to withdraw a proposal.'; return render(); }
+    pc.status = 'withdrawn'; pc.withdrawn = {by, reason, date:todayStr()}; q.proposals = (q.proposals||[]).concat([pc]); q.pending = null;
+    audit({type:'planning', entityId:'', entity:'Quarter '+q.label, action:'Quarter proposal withdrawn', before:'', after:'', reason:by+': '+reason});
     UI.qtrError = null; saveState(); render();
   }
   // Quarter-end review: for each committed program, what happened against the baseline. Closed = delivered.
@@ -3129,6 +3161,30 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
     const opts = quarterOptions().map(l=>`<option value="${l}" ${l===label?'selected':''}>${l}${getQuarter(l)&&latestCommit(getQuarter(l))?' (committed)':''}</option>`).join('');
     const status = cm ? {t:'Committed v'+cm.version, c:'var(--green)'} : {t:'Planning', c:'var(--amber)'};
     const step = (n, title, line) => `<div style="flex:1;min-width:150px;border:1px solid var(--border);border-radius:8px;padding:9px 11px;"><div style="font-family:var(--mono);font-size:10.5px;color:var(--text-faint);">STEP ${n}</div><div style="font-weight:600;font-size:13px;margin:2px 0;">${title}</div><div style="font-size:11.5px;color:var(--text-muted);">${line}</div></div>`;
+    const pc = q && q.pending && q.pending.status==='pending' ? q.pending : null;
+    const qRole = role => { const ld = pc ? leaderFor(pc.businessLine, role) : null, ap = pc ? pc.approvals[role] : null;
+      return `<div style="border:1px solid var(--border);border-radius:8px;padding:8px 10px;"><div style="font-size:11.5px;color:var(--text-faint);margin-bottom:4px;">${RP_ROLES[role]}</div>${ap ? `<div style="font-size:12.5px;"><span style="color:var(--green);font-weight:600;">Approved</span> by ${escHtml(ap.by)} on ${ap.date}${ap.note?'<div style="color:var(--text-muted);">'+escHtml(ap.note)+'</div>':''}</div>` : (ld ? `<div style="font-size:12.5px;margin-bottom:4px;">Only <strong>${escHtml(ld.name)}</strong> can give this approval.</div><input id="qpNote_${role}" placeholder="Note (required to decline)" style="margin-bottom:6px;"><button class="btn small" data-action="qp-approve" data-role="${role}">Approve</button> <span class="pillbtn" data-action="qp-decline" data-role="${role}">Decline</span>` : '<div style="font-size:12px;color:var(--red);">No leader on the roster for this role.</div>')}</div>`; };
+    const proposalsLog = q && (q.proposals||[]).filter(x=>x.status!=='approved').length ? `<div style="font-size:11.5px;color:var(--text-faint);margin-top:10px;">Not committed: ${(q.proposals||[]).filter(x=>x.status!=='approved').map(x=>x.date+' proposal by '+escHtml(x.proposedBy)+' was '+x.status+(x.status==='declined' ? ' ('+escHtml(((x.approvals.product&&x.approvals.product.decision==='declined')?x.approvals.product:x.approvals.engineering).by)+': '+escHtml(((x.approvals.product&&x.approvals.product.decision==='declined')?x.approvals.product:x.approvals.engineering).note)+')' : ' ('+escHtml(x.withdrawn.by+': '+x.withdrawn.reason)+')')).join('; ')}.</div>` : '';
+    const blOpts = rosterBLs().filter(b=>leaderFor(b,'product') && leaderFor(b,'engineering')).map(b=>'<option>'+escHtml(b)+'</option>').join('');
+    const commitCard = pc ? `
+      <div class="card" style="margin-top:6px;border-color:var(--amber);">
+        <div style="font-family:var(--disp);font-weight:600;font-size:14px;margin-bottom:4px;">Step 4: ${cm ? 'Re-baseline' : 'Commit'} ${label} <span class="tag" style="color:var(--amber);border-color:var(--amber);">AWAITING BOTH LEADERS</span></div>
+        <div style="font-size:12px;color:var(--text-faint);margin-bottom:8px;">Proposed ${pc.date} by ${escHtml(pc.proposedBy)} for ${escHtml(pc.businessLine)}. It freezes this funded set as it stood when proposed (${pc.commit.baseline.length} funded: ${escHtml(pc.commit.baseline.map(x=>x.name).join(', '))}; ${pc.commit.cut.length} not funded: ${escHtml(pc.commit.cut.map(x=>x.name).join(', ')||'none')}). Changing the cut line now does not change this proposal.${pc.rationale?' Rationale: '+escHtml(pc.rationale):''} Both leaders must approve; it is a shared commitment.</div>
+        ${pc.commit.warnings.length ? `<div style="font-size:12px;color:var(--text-muted);margin-bottom:8px;">Knock-on effects the leaders are approving: ${escHtml(pc.commit.warnings.join(' '))}</div>` : ''}
+        ${UI.qtrError ? `<div style="border:1px solid var(--red);background:rgba(225,90,90,0.07);border-radius:8px;padding:8px 12px;margin-bottom:10px;font-size:12.5px;">${escHtml(UI.qtrError)}</div>` : ''}
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px;">${qRole('product')}${qRole('engineering')}</div>
+        <details style="margin-top:10px;"><summary style="cursor:pointer;font-size:12.5px;color:var(--text-muted);">Withdraw this proposal</summary><div class="grid2" style="margin-top:8px;"><div><label>Your name</label><input id="qpWdBy"></div><div><label>Reason</label><input id="qpWdReason"></div></div><button class="btn small" data-action="qp-withdraw">Withdraw</button></details>
+      </div>` : `
+      <div class="card" style="margin-top:6px;">
+        <div style="font-family:var(--disp);font-weight:600;font-size:14px;margin-bottom:4px;">Step 4: Propose ${cm ? 'a re-baseline of' : 'the commit for'} ${label}</div>
+        <div style="font-size:12px;color:var(--text-faint);margin-bottom:10px;">Proposes the funded set above (${rows.length ? cutScenario(rows, c.n, c.pins).funded.length : 0} program(s)). It is committed only when the top product leader and the top engineering leader of the business line both approve, so it is a shared commitment. Approval freezes each program's end date, budget and TPM allocation as the baseline. Nothing is cancelled or defunded; programs not funded stay as they are. Programs are not tagged to business lines yet, so the proposal covers the whole funded set in this app.</div>
+        ${UI.qtrError ? `<div style="border:1px solid var(--red);background:rgba(225,90,90,0.07);border-radius:8px;padding:8px 12px;margin-bottom:10px;font-size:12.5px;">${escHtml(UI.qtrError)}</div>` : ''}
+        <div class="grid2"><div><label>Business line (from the roster)</label><select id="qBl">${blOpts || '<option value="">None ready on the roster</option>'}</select></div><div><label>Proposed by (your name)</label><input id="qBy"></div></div>
+        <label>Rationale <span style="color:var(--text-faint);font-weight:400;">${cm ? '(required to re-baseline)' : '(optional for the first commit)'}</span></label>
+        <textarea id="qRationale" placeholder="What is proposed and why?"></textarea>
+        <button class="btn small" data-action="quarter-commit">${cm ? 'Propose re-baseline of '+label : 'Propose commit for '+label}</button>
+        ${proposalsLog}
+      </div>`;
     // committed vs current
     let run = '';
     if(cm){
@@ -3181,7 +3237,7 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
         ${step(1,'Inputs', Object.keys(okrs).length+' OKRs in play; '+supply+' pts of capped TPM capacity')}
         ${step(2,'Demand', rows.length+' open programs'+(pendingIntake?'; '+pendingIntake+' intake request(s) waiting':''))}
         ${step(3,'Cut line', 'Fund top '+c.n+' of '+rows.length)}
-        ${step(4,'Commit', cm ? 'v'+cm.version+' by '+escHtml(cm.approver) : 'Not committed')}
+        ${step(4,'Commit', pc ? 'Awaiting both leaders' : (cm ? 'v'+cm.version+', '+escHtml(cm.approver) : 'Not committed'))}
         ${step(5,'Run', cm ? 'Tracked against baseline' : 'Needs a commitment')}
         ${step(6,'Review', q&&q.review ? 'Recorded '+q.review.date : (cm ? 'Open' : 'Needs a commitment'))}
       </div>
@@ -3195,15 +3251,7 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
       </div>
       <div style="font-family:var(--disp);font-weight:600;font-size:14px;margin:4px 0 -14px;">Step 3: Draw the cut line</div>
       ${renderCutLine()}
-      <div class="card" style="margin-top:6px;">
-        <div style="font-family:var(--disp);font-weight:600;font-size:14px;margin-bottom:4px;">Step 4: ${cm ? 'Re-baseline' : 'Commit'} ${label}</div>
-        <div style="font-size:12px;color:var(--text-faint);margin-bottom:10px;">Commits the funded set above (${rows.length ? cutScenario(rows, c.n, c.pins).funded.length : 0} program(s)) and freezes each one's end date, budget and TPM allocation as the baseline. Nothing is cancelled or defunded; programs not funded stay as they are.</div>
-        ${UI.qtrError ? `<div style="border:1px solid var(--red);background:rgba(225,90,90,0.07);border-radius:8px;padding:8px 12px;margin-bottom:10px;font-size:12.5px;">${escHtml(UI.qtrError)}</div>` : ''}
-        <div class="grid2"><div><label>Approver (leader on the roster)</label><select id="qApprover"><option value="">Choose\u2026</option>${STATE.leaders.map(l=>'<option value="'+escHtml(l.name)+'">'+escHtml(leaderLabel(l))+'</option>').join('')}</select></div><div></div></div>
-        <label>Rationale <span style="color:var(--text-faint);font-weight:400;">${cm ? '(required to re-baseline)' : '(optional for the first commit)'}</span></label>
-        <textarea id="qRationale" placeholder="What was decided and why?"></textarea>
-        <button class="btn small" data-action="quarter-commit">${cm ? 'Re-baseline '+label : 'Commit '+label}</button>
-      </div>
+      ${commitCard}
       ${run}
       ${history ? `<div class="card"><div style="font-family:var(--disp);font-weight:600;font-size:14px;margin-bottom:8px;">Baseline history</div><table><thead><tr><th>Version</th><th>Date</th><th>Approver</th><th>Decision</th><th>Rationale</th></tr></thead><tbody>${history}</tbody></table></div>` : ''}
       ${renderQuarterReview(label, q, cm)}
@@ -4385,6 +4433,9 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
     else if(action==='benefit-add'){ const p = getProgram(UI.programId); if(p) addBenefitMeasurement(p); }
     else if(action==='quarter-commit'){ commitQuarter(); }
     else if(action==='rb-declare'){ rbDeclare(); }
+    else if(action==='qp-approve'){ decideQuarter(el.dataset.role, 'approved'); }
+    else if(action==='qp-decline'){ decideQuarter(el.dataset.role, 'declined'); }
+    else if(action==='qp-withdraw'){ withdrawQuarter(); }
     else if(action==='ld-add'){ rosterAdd(); }
     else if(action==='ld-sample'){ rosterSample(); }
     else if(action==='ld-rem-open'){ UI.ldRem = el.dataset.id; UI.ldError = null; render(); }
