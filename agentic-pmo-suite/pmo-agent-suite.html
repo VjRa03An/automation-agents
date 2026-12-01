@@ -3473,6 +3473,33 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
         <div style="font-size:11.5px;color:var(--text-faint);margin-top:10px;">Ticks only record which tabs this browser has opened.</div>
       </div>
       <div class="card">
+        <div style="font-family:var(--disp);font-weight:600;font-size:15px;margin-bottom:4px;">If you were to put this in place: pick your situation</div>
+        <div style="font-size:12.5px;color:var(--text-muted);margin-bottom:12px;">This is a prototype, so these are the recommended ways to adopt it, not features. The full phased plan is in the Path to Product one-pager.</div>
+        <div class="grid2" style="gap:14px;align-items:start;">
+          <div style="border:1px solid var(--border);border-radius:8px;padding:12px 14px;">
+            <div style="font-family:var(--mono);font-size:10.5px;color:var(--accent);letter-spacing:0.04em;margin-bottom:6px;">A NEW PMO, STARTING FRESH</div>
+            <ol style="margin:0;padding-left:18px;font-size:12.5px;line-height:1.65;color:var(--text-muted);">
+              <li><strong style="color:var(--text);">Set the rules first.</strong> The PMO lead enters the OKRs, TPM roster and capacities, scoring weights and the capacity guardrail.</li>
+              <li><strong style="color:var(--text);">Agree AI ground rules.</strong> What data may go to a model, who reviews drafts, and cost limits.</li>
+              <li><strong style="color:var(--text);">Open intake.</strong> Requesters submit; the agents triage and propose scores; the PMO lead approves and allocates.</li>
+              <li><strong style="color:var(--text);">Run programs here.</strong> TPMs generate artifacts, work the stage gates and log changes.</li>
+              <li><strong style="color:var(--text);">Report from it.</strong> Executives use the tracker, OKR, capacity and financial views and make the gate calls.</li>
+            </ol>
+          </div>
+          <div style="border:1px solid var(--border);border-radius:8px;padding:12px 14px;">
+            <div style="font-family:var(--mono);font-size:10.5px;color:var(--accent);letter-spacing:0.04em;margin-bottom:6px;">AN EXISTING PMO, ALREADY RUNNING</div>
+            <ol style="margin:0;padding-left:18px;font-size:12.5px;line-height:1.65;color:var(--text-muted);">
+              <li><strong style="color:var(--text);">Map what exists.</strong> List the artifacts, the tools they live in and where the team loses time. Do not rebuild what already works.</li>
+              <li><strong style="color:var(--text);">Start with one workflow in shadow mode.</strong> Agents draft status reports, charters or risk registers beside the official process, which stays the source of truth.</li>
+              <li><strong style="color:var(--text);">Calibrate to your rules.</strong> Load your OKRs, roster and capacities, then back-test the scoring on last quarter's real funding decisions.</li>
+              <li><strong style="color:var(--text);">Pilot a quarter</strong> on two or three live programs and measure time saved, draft completeness and active use.</li>
+              <li><strong style="color:var(--text);">Connect later.</strong> Read from Jira and Tempo first, write back only once it has proven its value.</li>
+            </ol>
+          </div>
+        </div>
+        <div style="font-size:11.5px;color:var(--text-faint);margin-top:10px;line-height:1.6;">Not built yet for either route: login and roles, a shared database, an admin screen for rules (they are in the code today), importing an existing portfolio, and real Jira or Confluence connections. In both cases people keep making the decisions; the agents draft and propose.</div>
+      </div>
+      <div class="card">
         <div style="font-family:var(--disp);font-weight:600;font-size:15px;margin-bottom:8px;">Good to know</div>
         <ul style="margin:0;padding-left:18px;font-size:13px;line-height:1.7;color:var(--text-muted);">
           <li><strong style="color:var(--text);">${AGENT_ROSTER.length} AI agents, humans decide.</strong> Agents draft and propose. Approvals, gate decisions and score overrides are made by a person and logged.</li>

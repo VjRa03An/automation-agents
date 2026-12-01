@@ -17,6 +17,26 @@
 
 > **Status:** work in progress, a personal prototype. In the hosted version the screens, scoring and overrides all work; the "Generate with AI" buttons need the Claude API and won't run there (see *Known limitation* below). The `.docx` versions of both one-pagers are also in this folder if you'd like to edit or comment on them.
 
+## Putting it in place: two starting points
+
+This is a prototype, so these are recommended adoption routes, not built features. The phased plan is in the [Path to Product](Agentic-PMO-Path-to-Product.pdf) one-pager.
+
+**A new PMO, starting fresh**
+1. Set the rules first: OKRs, TPM roster and capacities, scoring weights, the capacity guardrail.
+2. Agree AI ground rules: what data may go to a model, who reviews drafts, cost limits.
+3. Open intake: requesters submit, agents triage and propose scores, the PMO lead approves and allocates.
+4. Run programs in it: artifacts, stage gates, change control.
+5. Report from it: tracker, OKR, capacity and financial views, with executives making the gate calls.
+
+**An existing PMO, already running**
+1. Map what exists: the artifacts, the tools they live in, and where the team loses time. Do not rebuild what works.
+2. Start with one workflow in shadow mode: agents draft status reports, charters or risk registers beside the official process, which stays the source of truth.
+3. Calibrate to your rules: load your OKRs, roster and capacities, then back-test the scoring on last quarter's real funding decisions.
+4. Pilot a quarter on two or three live programs; measure time saved, draft completeness and active use.
+5. Connect later: read from Jira and Tempo first, write back only once it has proven its value.
+
+Not built yet for either route: login and roles, a shared database, an admin screen for the rules (they are in the code today), importing an existing portfolio, and real Jira or Confluence connections. People keep making the decisions; the agents draft and propose.
+
 ## Quick tour (5 minutes)
 
 New here? The app opens with a short first-run tour, and the **Getting Started** tab has a checklist of things to try and what is real versus sample. You can replay the tour from there.
