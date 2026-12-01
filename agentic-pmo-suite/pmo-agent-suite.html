@@ -1620,7 +1620,7 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
     const f = UI.auditFilter || {type:'', q:''};
     const q = (f.q||'').toLowerCase();
     const rows = log.filter(e=>(!f.type || e.type===f.type) && (!q || (e.entity+' '+e.action+' '+e.actor+' '+e.before+' '+e.after+' '+e.reason).toLowerCase().indexOf(q)>=0));
-    const types = ['program','intake','tpm','gate','change','finance','agent'];
+    const types = ['program','intake','tpm','gate','change','planning','finance','agent'];
     const fmt = ts => { const d = new Date(ts); const p2 = n=>String(n).padStart(2,'0'); return d.getFullYear()+'-'+p2(d.getMonth()+1)+'-'+p2(d.getDate())+' '+p2(d.getHours())+':'+p2(d.getMinutes()); };
     const body = rows.slice(0,200).map(e=>`
       <tr>
@@ -2159,6 +2159,184 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
     }).join('');
   }
 
+  // ---------------- Cut-line scenarios ----------------
+  // A what-if on top of the Priority Ranking: choose where to draw the funding line and see what it
+  // frees (TPM capacity, budget) and what it costs (OKRs, blocked work, revenue). Nothing in any program
+  // changes; saved scenarios are a record for comparison, not a decision.
+  function cutRows(){
+    const rows = STATE.programs.filter(p=>p.phase!=='Closed').map(p=>{
+      const s = computeIntakeScore(p);
+      const v = p.initiativeType==='Platform' ? {kind:'exposed', amt:parseRevenue(p.revenueAtRisk)} : {kind:'forgone', amt:parseRevenue(p.netNewRevenue)};
+      return {p, scored:s.scored, score:s.scored ? s.score : -1, okr:(p.okrTied==='yes' && p.okrName) ? p.okrName : '',
+        budget:parseBudgetNum(p.budget), spent:finMetrics(p).spent,
+        alloc:(p.tpmAllocations||[]).reduce((a,x)=>a+(Number(x.pct)||0),0), value:v};
+    });
+    // Same order as the ranking table above: score, then portfolio order for ties.
+    const order = {}; STATE.programs.forEach((q,i)=>{ order[q.id] = i; });
+    rows.sort((a,b)=> (b.score-a.score) || (order[a.p.id]-order[b.p.id]));
+    return rows;
+  }
+  function cutThresholdN(rows){ return rows.filter(r=>r.scored && r.score>=SCORE_THRESHOLD).length; }
+  function cutCapacityN(rows){
+    let load = {};
+    for(let i=0;i<rows.length;i++){
+      const next = Object.assign({}, load);
+      (rows[i].p.tpmAllocations||[]).forEach(a=>{ next[a.tpmId] = (next[a.tpmId]||0) + (Number(a.pct)||0); });
+      if(STATE.tpms.some(t=>(next[t.id]||0) > effectiveCap(t))) return i;
+      load = next;
+    }
+    return rows.length;
+  }
+  function cutBudgetN(rows, ceiling){
+    let sum = 0;
+    for(let i=0;i<rows.length;i++){ sum += rows[i].budget; if(sum > ceiling) return i; }
+    return rows.length;
+  }
+  function cutScenario(rows, n, pins){
+    const fundedIds = {};
+    rows.forEach((r,i)=>{ if(i<n || (pins||{})[r.p.id]) fundedIds[r.p.id] = true; });
+    const funded = rows.filter(r=>fundedIds[r.p.id]), cut = rows.filter(r=>!fundedIds[r.p.id]);
+    const sum = (arr,f)=>arr.reduce((a,r)=>a+f(r),0);
+    const tpms = STATE.tpms.map(t=>{
+      const mine = r => ((r.p.tpmAllocations||[]).find(a=>a.tpmId===t.id)||{}).pct;
+      return {t, cap:effectiveCap(t), before:sum(rows,r=>Number(mine(r))||0), after:sum(funded,r=>Number(mine(r))||0)};
+    });
+    const supply = sum(tpms, x=>x.cap);
+    const okrs = {};
+    rows.forEach(r=>{ if(!r.okr) return; okrs[r.okr] = okrs[r.okr] || {funded:0, cut:0}; okrs[r.okr][fundedIds[r.p.id]?'funded':'cut']++; });
+    const warnings = [];
+    Object.keys(okrs).forEach(k=>{
+      if(okrs[k].cut>0 && okrs[k].funded===0) warnings.push({level:'red', text:'OKR "'+k+'" would have no funded program.'});
+      else if(okrs[k].cut>0) warnings.push({level:'amber', text:'OKR "'+k+'" loses '+okrs[k].cut+' of '+(okrs[k].cut+okrs[k].funded)+' programs.'});
+    });
+    cut.forEach(r=>{
+      (r.p.crossDependencies||[]).filter(cd=>cd.direction==='blocks').forEach(cd=>{
+        warnings.push({level:'red', text:r.p.name+' is cut but blocks '+cd.program+', so that work stalls too.'});
+      });
+      if(r.p.status==='red') warnings.push({level:'info', text:r.p.name+' is red; cutting it ends a program already in trouble.'});
+    });
+    cut.filter(r=>!r.scored).forEach(r=>warnings.push({level:'amber', text:r.p.name+' is unscored, so it ranks last by default. Score it before relying on this line.'}));
+    funded.filter(r=>r.scored && r.score<SCORE_THRESHOLD).forEach(r=>warnings.push({level:'amber', text:r.p.name+' is funded but scores '+r.score+', below the threshold of '+SCORE_THRESHOLD+'.'}));
+    tpms.forEach(x=>{ if(x.after > x.cap) warnings.push({level:'amber', text:x.t.name+' would carry '+x.after+'% load, above the '+x.cap+'% cap.'}); });
+    return {funded, cut, fundedIds, tpms, supply, demandAfter:sum(tpms,x=>x.after), demandBefore:sum(tpms,x=>x.before),
+      budgetFunded:sum(funded,r=>r.budget), budgetCut:sum(cut,r=>r.budget),
+      unspentFreed:sum(cut,r=>Math.max(0, r.budget - r.spent)),
+      forgone:sum(cut.filter(r=>r.value.kind==='forgone'),r=>r.value.amt), exposed:sum(cut.filter(r=>r.value.kind==='exposed'),r=>r.value.amt),
+      warnings};
+  }
+  function cutState(rows){
+    UI.cut = UI.cut || {n:null, ceiling:'', pins:{}, error:null};
+    if(UI.cut.n===null || UI.cut.n===undefined) UI.cut.n = cutThresholdN(rows);
+    UI.cut.n = Math.max(0, Math.min(rows.length, UI.cut.n));
+    return UI.cut;
+  }
+  function cutSummary(sc){
+    return {funded:sc.funded.length, cut:sc.cut.length, budgetFunded:sc.budgetFunded, budgetCut:sc.budgetCut, tpmDemand:sc.demandAfter, tpmSupply:sc.supply,
+      unspentFreed:sc.unspentFreed, forgone:sc.forgone, exposed:sc.exposed, cutNames:sc.cut.map(r=>r.p.name)};
+  }
+  function saveCutScenario(){
+    const rows = cutRows(), c = cutState(rows);
+    const name = ((document.getElementById('cutName')||{}).value||'').trim();
+    if(!name){ c.error = 'Name the scenario before saving it.'; render(); return; }
+    const sc = cutScenario(rows, c.n, c.pins);
+    STATE.cutScenarios = STATE.cutScenarios || [];
+    const rec = {id:uid('cs'), name, date:todayStr(), by:((STATE.actor||'').trim()) || 'unspecified', n:c.n, pins:Object.keys(c.pins).filter(k=>c.pins[k]), summary:cutSummary(sc)};
+    STATE.cutScenarios.push(rec);
+    audit({type:'planning', entityId:'', entity:'Portfolio', action:'Cut-line scenario saved: '+name, before:rec.summary.funded+' funded', after:rec.summary.cut+' cut ('+(rec.summary.cutNames.join(', ')||'none')+')', reason:'What-if only; no program changed'});
+    c.error = null; saveState(); render();
+  }
+  function renderCutLine(){
+    const rows = cutRows();
+    if(!rows.length) return '';
+    const c = cutState(rows);
+    const sc = cutScenario(rows, c.n, c.pins);
+    const m = fmtMoney;
+    const kpi = (label, val, sub, color) => `<div style="min-width:130px;"><div style="font-family:var(--mono);font-size:19px;font-weight:600;color:${color||'var(--text)'};">${val}</div><div style="font-size:11px;color:var(--text-faint);">${label}</div>${sub?`<div style="font-size:10.5px;color:var(--text-faint);">${sub}</div>`:''}</div>`;
+    const util = sc.supply ? Math.round(sc.demandAfter/sc.supply*100) : 0;
+    const body = rows.map((r,i)=>{
+      const above = i < c.n, pinned = !!c.pins[r.p.id];
+      const st = above ? {t:'funded', col:'var(--green)'} : (pinned ? {t:'protected', col:'var(--accent)'} : {t:'cut', col:'var(--red)'});
+      const line = (i===c.n && i>0 && i<rows.length) ? `<tr><td colspan="7" style="padding:6px 10px;background:var(--surface-2);color:var(--red);font-family:var(--mono);font-size:10.5px;text-transform:uppercase;letter-spacing:0.04em;">\u2014 cut line \u2014 programs below are not funded in this scenario unless protected</td></tr>` : '';
+      return line + `<tr>
+        <td class="pid">#${i+1}</td>
+        <td>${escHtml(r.p.name)}</td>
+        <td style="font-family:var(--mono);font-size:12px;">${r.scored ? r.score : 'unscored'}</td>
+        <td style="font-family:var(--mono);font-size:12px;">${r.alloc}%</td>
+        <td style="font-family:var(--mono);font-size:12px;">${m(r.budget)}</td>
+        <td><span class="tag" style="color:${st.col};border-color:${st.col};">${st.t}</span></td>
+        <td>${above ? '' : `<span class="pillbtn" data-action="cut-pin" data-id="${r.p.id}" style="${pinned?'border-color:var(--accent);color:var(--accent);':''}">${pinned?'unprotect':'protect'}</span>`}</td>
+      </tr>`;
+    }).join('') + (c.n>=rows.length ? '' : '');
+    const warn = sc.warnings.length ? sc.warnings.map(w=>`<div style="display:flex;gap:8px;font-size:12.5px;line-height:1.6;"><span style="color:${w.level==='red'?'var(--red)':(w.level==='amber'?'var(--amber)':'var(--text-faint)')};">${w.level==='info'?'\u2022':'\u25b2'}</span><span>${escHtml(w.text)}</span></div>`).join('') : `<div style="font-size:12.5px;color:var(--text-muted);">No knock-on effects flagged for this scenario.</div>`;
+    const tpmRows = sc.tpms.map(x=>`<tr><td>${escHtml(x.t.name)}</td><td style="font-family:var(--mono);">${x.before}%</td><td style="font-family:var(--mono);color:${x.after>x.cap?'var(--amber)':'var(--text)'};">${x.after}%</td><td style="font-family:var(--mono);">${x.cap}%</td><td style="font-family:var(--mono);color:var(--green);">${Math.max(0,x.cap-x.after)} pts</td></tr>`).join('');
+    const saved = (STATE.cutScenarios||[]);
+    const savedHtml = saved.length ? `
+      <table>
+        <thead><tr><th>Scenario</th><th>Saved</th><th>Funded / cut</th><th>Budget funded</th><th>TPM load vs cap</th><th>Revenue forgone</th><th>Revenue left exposed</th><th></th></tr></thead>
+        <tbody>${saved.map(s=>`<tr>
+          <td>${escHtml(s.name)}<div style="font-size:11px;color:var(--text-faint);">Cut: ${escHtml(s.summary.cutNames.join(', ')||'none')}</div></td>
+          <td style="font-size:12px;white-space:nowrap;">${s.date}<div style="font-size:11px;color:var(--text-faint);">${escHtml(s.by)}</div></td>
+          <td style="font-family:var(--mono);">${s.summary.funded} / ${s.summary.cut}</td>
+          <td style="font-family:var(--mono);">${m(s.summary.budgetFunded)}</td>
+          <td style="font-family:var(--mono);">${s.summary.tpmDemand}/${s.summary.tpmSupply}</td>
+          <td style="font-family:var(--mono);">${m(s.summary.forgone)}</td>
+          <td style="font-family:var(--mono);">${m(s.summary.exposed)}</td>
+          <td><span class="pillbtn" data-action="cut-load" data-id="${s.id}" style="border-color:var(--accent);color:var(--accent);">load</span> <span class="pillbtn" data-action="cut-del" data-id="${s.id}">remove</span></td>
+        </tr>`).join('')}</tbody>
+      </table>` : `<div style="font-size:12.5px;color:var(--text-faint);">No saved scenarios yet. Save a few and they line up here for comparison.</div>`;
+    return `
+      <div class="pagehead" style="margin-top:26px;"><h1 style="font-size:16px;">Cut-Line Scenarios</h1><p>If you could only fund the top of this ranking, what would it free and what would it cost? A what-if: nothing in any program changes.</p></div>
+      <div class="card">
+        <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:10px;">
+          <label style="margin:0;">Fund the top <strong style="color:var(--text);font-family:var(--mono);">${c.n}</strong> of ${rows.length} programs</label>
+          <input id="cutN" type="range" min="0" max="${rows.length}" value="${c.n}" style="width:240px;margin:0;">
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:6px;">
+          <span style="font-size:11.5px;color:var(--text-faint);">Jump to:</span>
+          <button class="btn small ghost" data-action="cut-set" data-mode="threshold">Score threshold (${SCORE_THRESHOLD})</button>
+          <button class="btn small ghost" data-action="cut-set" data-mode="capacity">TPM capacity limit</button>
+          <span style="font-size:11.5px;color:var(--text-faint);margin-left:6px;">Budget ceiling</span>
+          <input id="cutCeiling" placeholder="e.g. $5M" value="${escHtml(c.ceiling||'')}" style="width:110px;margin:0;">
+          <button class="btn small ghost" data-action="cut-set" data-mode="budget">Set line</button>
+        </div>
+      </div>
+      <div class="card">
+        <div style="display:flex;gap:26px;flex-wrap:wrap;">
+          ${kpi('Funded / cut', sc.funded.length+' / '+sc.cut.length)}
+          ${kpi('TPM load of funded work', sc.demandAfter+' of '+sc.supply+' pts', util+'% of capped capacity; was '+sc.demandBefore, util>100?'var(--amber)':'var(--text)')}
+          ${kpi('Budget funded', m(sc.budgetFunded), 'cut: '+m(sc.budgetCut))}
+          ${kpi('Unspent budget freed', m(sc.unspentFreed), 'budget less spend to date')}
+          ${kpi('Net new revenue forgone', m(sc.forgone), 'from cut product work', sc.forgone?'var(--amber)':'var(--text)')}
+          ${kpi('Revenue left exposed', m(sc.exposed), 'at risk on cut platform work', sc.exposed?'var(--amber)':'var(--text)')}
+        </div>
+      </div>
+      <div class="card">
+        <table>
+          <thead><tr><th>Rank</th><th>Program</th><th>Score</th><th>TPM load</th><th>Budget</th><th>In scenario</th><th></th></tr></thead>
+          <tbody>${body}</tbody>
+        </table>
+        <div style="font-size:11.5px;color:var(--text-faint);margin-top:8px;">Protect keeps a program funded below the line, for example one that blocks other work. Revenue figures are the intake estimates, not forecasts.</div>
+      </div>
+      <div class="card">
+        <div style="font-family:var(--mono);font-size:10.5px;color:var(--text-faint);letter-spacing:0.04em;margin-bottom:6px;">KNOCK-ON EFFECTS (RULE-BASED)</div>
+        ${warn}
+        <table style="margin-top:12px;">
+          <thead><tr><th>TPM</th><th>Load today</th><th>Load, funded work</th><th>Cap</th><th>Headroom</th></tr></thead>
+          <tbody>${tpmRows}</tbody>
+        </table>
+      </div>
+      <div class="card">
+        <div style="font-family:var(--disp);font-weight:600;font-size:14px;margin-bottom:8px;">Save and compare scenarios</div>
+        ${c.error ? `<div style="border:1px solid var(--red);background:rgba(225,90,90,0.07);border-radius:8px;padding:8px 12px;margin-bottom:10px;font-size:12.5px;">${escHtml(c.error)}</div>` : ''}
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:12px;">
+          <input id="cutName" placeholder="e.g. Fund to capacity" style="width:260px;margin:0;">
+          <button class="btn small" data-action="cut-save">Save this scenario</button>
+        </div>
+        ${savedHtml}
+        <div style="font-size:11.5px;color:var(--text-faint);margin-top:8px;">Saving records the scenario in the Audit Log. It does not cancel, defund or change any program; a real cut would still go through change control and a named decision.</div>
+      </div>`;
+  }
+
   function renderPriorityRanking(){
     const maxScore = 5+5+2+2+9;
     const scored = STATE.programs.map(p=>({p, s: computeIntakeScore(p)}));
@@ -2207,6 +2385,7 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
       <div class="card" style="font-size:12px;color:var(--text-faint);">
         Click "Score it" on unscored programs, or open a program \u2192 Priority tab to run the ${PRIORITY_AGENT} or apply a leadership override.
       </div>
+      ${renderCutLine()}
     `;
   }
 
@@ -2644,7 +2823,7 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
     {n:2, gap:'Shared database', need:'Multi-user data with history and backups. Today all data is stored in the browser.', phase:'Phase 1'},
     {n:3, gap:'Integrations', need:'Approved program creates its Jira structure; Tempo hours feed actuals and capitalization; documents publish to Confluence or Glean; Slack or Teams notifications.', phase:'Phase 2'},
     {n:4, gap:'Admin settings', need:'OKRs, scoring weights, rigor thresholds, the 80% capacity guardrail and the TPM roster are written into the code today. Needs a first-time setup wizard and role-based starting views.', phase:'Phase 1'},
-    {n:5, gap:'Running a quarter', need:'Cut-line scenarios, a logged executive override, and bi-weekly business review views (2\u00d72; launched, upcoming, delayed). Mid-quarter change requests are partly built as Change Control.', phase:'Phase 3'},
+    {n:5, gap:'Running a quarter', need:'A logged executive override, recorded cut-line decisions and bi-weekly business review views (2\u00d72; launched, upcoming, delayed). The cut-line what-if (Priority Ranking) and mid-quarter change requests (Change Control) are partly built.', phase:'Phase 3'},
     {n:6, gap:'AI governance', need:'Versioned prompts, output checks, data rules for what may go to a model, and cost limits.', phase:'Phases 0\u20131'},
     {n:7, gap:'Engineering basics', need:'Split into front end and back end, automated tests, a deployment pipeline, and accessibility.', phase:'Phase 1'}
   ];
@@ -3295,6 +3474,25 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
     }
     else if(action==='change-submit'){ const p = getProgram(UI.programId); if(p) submitChange(p); }
     else if(action==='change-decide'){ const p = getProgram(UI.programId); if(p) decideChange(p, el.dataset.id, el.dataset.decision); }
+    else if(action==='cut-set'){
+      const rows = cutRows(), c = cutState(rows);
+      const mode = el.dataset.mode;
+      if(mode==='threshold') c.n = cutThresholdN(rows);
+      else if(mode==='capacity') c.n = cutCapacityN(rows);
+      else if(mode==='budget'){
+        const ceil = parseBudgetNum(((document.getElementById('cutCeiling')||{}).value)||c.ceiling);
+        c.ceiling = ((document.getElementById('cutCeiling')||{}).value)||c.ceiling||'';
+        if(ceil>0) c.n = cutBudgetN(rows, ceil);
+      }
+      render();
+    }
+    else if(action==='cut-pin'){ const c = cutState(cutRows()); c.pins[el.dataset.id] = !c.pins[el.dataset.id]; render(); }
+    else if(action==='cut-save'){ saveCutScenario(); }
+    else if(action==='cut-load'){
+      const s = (STATE.cutScenarios||[]).find(x=>x.id===el.dataset.id);
+      if(s){ const c = cutState(cutRows()); c.n = s.n; c.pins = {}; (s.pins||[]).forEach(id=>{ c.pins[id] = true; }); render(); }
+    }
+    else if(action==='cut-del'){ STATE.cutScenarios = (STATE.cutScenarios||[]).filter(x=>x.id!==el.dataset.id); saveState(); render(); }
     else if(action==='change-note'){ const p = getProgram(UI.programId); if(p) addChangeNote(p, el.dataset.id); }
     else if(action==='change-reopen'){ const p = getProgram(UI.programId); if(p) reopenChange(p, el.dataset.id); }
     else if(action==='change-memo'){ generateChangeMemo(UI.programId, el.dataset.id); }
@@ -3366,6 +3564,8 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
     if(t.id==='actorInput'){ STATE.actor = t.value.trim(); saveState(); }
     else if(t.id==='auditType'){ UI.auditFilter.type = t.value; render(); }
     else if(t.id==='auditQuery'){ UI.auditFilter.q = t.value; render(); }
+    else if(t.id==='cutN'){ const c = cutState(cutRows()); c.n = Number(t.value)||0; render(); }
+    else if(t.id==='cutCeiling'){ const c = cutState(cutRows()); c.ceiling = t.value; }
     else if(t.id==='capNeed'){ UI.capNeed = Math.max(0, Math.min(100, Number(t.value)||0)); render(); }
   });
   document.getElementById('app').addEventListener('keydown', function(e){
