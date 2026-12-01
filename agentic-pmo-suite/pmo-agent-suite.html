@@ -109,6 +109,9 @@
   .tour-dots span.on{background:var(--accent);}
   .tour-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap;}
   .footer-credit{margin-top:30px;color:var(--text-faint);font-size:11px;font-family:var(--mono);}
+  @keyframes rbpulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.35;transform:scale(1.25)}}
+  .rb-pulse{animation:rbpulse 2.2s ease-in-out infinite;}
+  @media (prefers-reduced-motion: reduce){.rb-pulse{animation:none;}}
 </style>
 
 <div id="app"></div>
@@ -494,6 +497,7 @@
     STATE.auditLog = STATE.auditLog || [];
     ensureAuditSamples();
     ensureOnboarding();
+    ensureRebalance();
     if(!STATE.onboarding.tourSeen) UI.tour = {step:0};
     render();
   }
@@ -1988,7 +1992,7 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
   function renderRail(){
     const items = [
       {key:'start', label:'Getting Started'},
-      {key:'quarter', label:'Quarterly Plan'},
+      {key:'quarter', label:'Quarterly Plan' + (rbCount() ? ' ('+rbCount()+')' : '')},
       {key:'tracker', label:'Portfolio Tracker'},
       {key:'priority', label:'Priority Ranking'},
       {key:'rigor', label:'Rigor Meter'},
@@ -2753,6 +2757,185 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
         ${rv ? `<div style="font-size:11.5px;color:var(--text-faint);margin-top:8px;">Last recorded ${rv.date} by ${escHtml(rv.by)} against baseline v${rv.baselineVersion}: ${rv.delivered} delivered, ${rv.pastEnd} past end, ${rv.inFlight} in flight (as of that date).</div>` : ''}
       </div>`;
   }
+  // ---------------- Rebalance meter ----------------
+  // Rule-based. Each signal is computed from data already in the app; none is an AI judgment. The overall light is the
+  // worst signal, not an average. A signal only opens the question of a rebalance; a named person decides.
+  // Defaults below are unvalidated starting points and are editable in the meter.
+  const RB_TRIGGERS = {challenger:'A stronger request than an in-flight program', drift:'Drift from the committed baseline', cost:'Cost or schedule trend', gate:'Held at a stage gate',
+    dependency:'Blocking program in trouble', okr:'OKR without a committed program', capacity:'Sustained over-capacity', benefits:'Benefits well below promise',
+    mandatory:'Mandatory work (compliance, security, end-of-life)', strategic:'Strategic shift', funding:'Funding change', business:'Business event (customer, competitor, reorg)', assumption:'Benefits case no longer holds', other:'Other'};
+  const RB_CAUSES = {planned:'Planned cycle', external:'External shock', knowable:'Knowable at planning (OKR or estimate weakness)', execution:'Execution problem'};
+  function ensureRebalance(){
+    STATE.rebalance = STATE.rebalance || {};
+    const r = STATE.rebalance;
+    r.settings = Object.assign({margin:3, driftMonths:3, driftBudgetPct:10, cooldownDays:90}, r.settings||{});
+    r.acks = r.acks || []; r.events = r.events || [];
+  }
+  function addDays(dateStr, n){ const d = new Date(dateStr+'T00:00:00Z'); d.setUTCDate(d.getUTCDate()+n); return d.toISOString().slice(0,10); }
+  function daysBetween(a, b){ return Math.round((new Date(b+'T00:00:00Z') - new Date(a+'T00:00:00Z'))/86400000); }
+  function rbSignals(){
+    ensureRebalance();
+    const S = STATE.rebalance.settings, out = [];
+    const open = STATE.programs.filter(p=>p.phase!=='Closed');
+    const nowIdx = monthIdx(todayStr());
+    const sc = x => { const s = computeIntakeScore(x); return s.scored ? s.score : null; };
+    // 1. challenger vs in-flight
+    const inflight = open.filter(p=>p.phase==='Execution' && sc(p)!==null);
+    const chall = open.filter(p=>p.phase!=='Execution').map(p=>({id:p.id, name:p.name, s:sc(p), kind:'program'}))
+      .concat((STATE.intake||[]).filter(i=>i.status==='pending').map(i=>({id:i.id, name:i.name, s:sc(i), kind:'request'})));
+    chall.forEach(c=>{
+      if(c.s===null || c.s<SCORE_THRESHOLD) return;
+      let best = null;
+      inflight.forEach(p=>{ const g = c.s - sc(p); if(g>=S.margin && (!best || g>best.g)) best = {p, g}; });
+      if(best) out.push({key:'challenger:'+c.id, type:'challenger', entity:c.name, text:c.name+' ('+c.kind+') scores '+c.s+', '+best.g+' above the in-flight '+best.p.name+' ('+sc(best.p)+'). Flag margin is '+S.margin+'. Weigh the cost to finish and the disruption of stopping it before acting.'});
+    });
+    open.forEach(p=>{
+      // 2. drift from baseline
+      const bl = baselineFor(p);
+      if(bl){
+        const be = monthIdx(bl.b.end), ce = monthIdx(p.endDate), b0 = parseBudgetNum(bl.b.budget), b1 = parseBudgetNum(p.budget);
+        const dm = (be!==null && ce!==null) ? ce-be : 0, dp = (b0>0 && b1>0) ? Math.round((b1-b0)/b0*100) : 0;
+        if(dm>=S.driftMonths || dp>=S.driftBudgetPct) out.push({key:'drift:'+p.id, type:'drift', entity:p.name, text:p.name+' has moved '+(dm>0?dm+' month(s) later':'no later')+' and '+(dp>0?dp+'% over budget':'no over budget')+' against baseline '+bl.quarter+' v'+bl.version+'. Individually approved changes can add up.'});
+      }
+      // 3. cost / schedule trend
+      const m = finMetrics(p);
+      if((m.cpi!==null && m.cpi<0.8) || (m.spi!==null && m.spi<0.8) || (m.eac!==null && m.budget>0 && m.eac>m.budget*1.1))
+        out.push({key:'cost:'+p.id, type:'cost', entity:p.name, text:p.name+': '+[m.cpi!==null?'CPI '+m.cpi.toFixed(2):'', m.spi!==null?'SPI '+m.spi.toFixed(2):'', m.eac!==null?'forecast '+fmtMoney(m.eac)+' vs budget '+fmtMoney(m.budget):''].filter(Boolean).join(', ')+'.'});
+      // 4. held at gate
+      const gl = p.gateLog||[]; const lg = gl.length ? gl[gl.length-1] : null;
+      if(lg && lg.decision==='held') out.push({key:'gate:'+p.id, type:'gate', entity:p.name, text:p.name+' was held at the '+lg.gateName+' on '+lg.date+'. A program that cannot clear its gate is a candidate to rescope or stop.'});
+      // 5. blocking program in trouble
+      const blocks = (p.crossDependencies||[]).filter(cd=>cd.direction==='blocks');
+      if(p.status==='red' && blocks.length) out.push({key:'dependency:'+p.id, type:'dependency', entity:p.name, text:p.name+' is red and blocks '+blocks.map(b=>b.program).join(', ')+'.'});
+      // 8. benefits well below promise
+      const bm = benefitMetrics(p);
+      if(bm.status && bm.status.t==='behind promise' && !(bm.last && bm.last.interim)) out.push({key:'benefits:'+p.id, type:'benefits', entity:p.name, text:p.name+' measures '+bm.overall+'% of the promised benefit.'});
+    });
+    // 6. OKR with no committed program (only once something has been committed)
+    if((STATE.quarters||[]).some(q=>latestCommit(q))){
+      const byOkr = {};
+      open.forEach(p=>{ if(p.okrTied==='yes' && p.okrName){ byOkr[p.okrName] = byOkr[p.okrName] || {n:0, c:0}; byOkr[p.okrName].n++; if(baselineFor(p)) byOkr[p.okrName].c++; } });
+      Object.keys(byOkr).forEach(k=>{ if(byOkr[k].c===0) out.push({key:'okr:'+k, type:'okr', entity:k, text:'OKR "'+k+'" has '+byOkr[k].n+' open program(s) and none in a committed baseline.'}); });
+    }
+    // 7. sustained over-capacity: over the cap in at least 2 of the next 3 months
+    STATE.tpms.forEach(t=>{
+      let over = 0, peak = 0; const cap = effectiveCap(t);
+      for(let i=0;i<3;i++){ const l = tpmLoadAt(t.id, nowIdx+i); if(l>cap) over++; peak = Math.max(peak, l); }
+      if(over>=2) out.push({key:'capacity:'+t.id, type:'capacity', entity:t.name, text:t.name+' is above the '+cap+'% cap in '+over+' of the next 3 months (peak '+peak+'%).'});
+    });
+    const today = todayStr();
+    out.forEach(s=>{ const a = STATE.rebalance.acks.filter(x=>x.key===s.key && x.until>=today).pop(); s.ack = a || null; });
+    return out;
+  }
+  function rbState(sigs){ const live = sigs.filter(s=>!s.ack); return {live, acked:sigs.filter(s=>s.ack), level: live.length ? 'amber' : 'green'}; }
+  function rbAckSave(){
+    const key = UI.rbAck; const v = id => { const el = document.getElementById(id); return el ? el.value.trim() : ''; };
+    const by = v('rbAckBy'), reason = v('rbAckReason');
+    if(!by || !reason){ UI.rbError = 'A named person and a reason are required to acknowledge a signal.'; return render(); }
+    const s = rbSignals().find(x=>x.key===key); const S = STATE.rebalance.settings;
+    STATE.rebalance.acks.push({id:uid('ak'), key, by, reason, date:todayStr(), until:addDays(todayStr(), S.cooldownDays)});
+    audit({type:'planning', entity:s?s.entity:key, action:'Rebalance signal acknowledged: '+(s?RB_TRIGGERS[s.type]:key), before:'', after:'quiet until '+addDays(todayStr(), S.cooldownDays), reason:by+': '+reason});
+    UI.rbAck = null; UI.rbError = null; saveState(); render();
+  }
+  function rbSettingsSave(){
+    const g = id => Number((document.getElementById(id)||{}).value);
+    const S = STATE.rebalance.settings, n = {margin:g('rbSetMargin'), driftMonths:g('rbSetDriftM'), driftBudgetPct:g('rbSetDriftP'), cooldownDays:g('rbSetCool')};
+    if(Object.keys(n).some(k=>!(n[k]>=0) || isNaN(n[k]))){ UI.rbError = 'Settings must be numbers of zero or more.'; return render(); }
+    const before = JSON.stringify(S); Object.assign(S, n);
+    audit({type:'planning', entity:'Rebalance meter', action:'Meter thresholds changed', before, after:JSON.stringify(S), reason:'Edited by '+(((STATE.actor||'').trim())||'unspecified')});
+    UI.rbError = null; saveState(); render();
+  }
+  function rbRecord(){
+    ensureRebalance();
+    const v = id => { const el = document.getElementById(id); return el ? el.value.trim() : ''; };
+    const draft = {kind:v('rbKind'), trigger:v('rbTrigger'), cause:v('rbCause'), tdate:v('rbTDate'), decision:v('rbDecision'), approver:v('rbApprover'),
+      sigs:[].slice.call(document.querySelectorAll('.rbSig:checked')).map(e=>e.value), stopped:[].slice.call(document.querySelectorAll('.rbStop:checked')).map(e=>e.value)};
+    UI.rbDraft = draft;
+    const err = m => { UI.rbRecError = m; render(); };
+    if(!draft.approver) return err('Enter the approver\u2019s name. A rebalance decision is attributed to a person.');
+    if(!draft.decision) return err('Describe what was decided and what moved.');
+    if(!draft.tdate || draft.tdate>todayStr()) return err('Enter the date the trigger arose (not in the future).');
+    const stoppedNames = draft.stopped.map(id=>(getProgram(id)||{}).name).filter(Boolean);
+    const nowIdx = monthIdx(todayStr());
+    const over = STATE.tpms.filter(t=>tpmLoadAt(t.id, nowIdx)>effectiveCap(t)).length;
+    const ev = {id:uid('rb'), date:todayStr(), triggerDate:draft.tdate, days:daysBetween(draft.tdate, todayStr()), kind:draft.kind, trigger:draft.trigger, cause:draft.cause,
+      approver:draft.approver, decision:draft.decision, signals:draft.sigs, stopped:draft.stopped, stoppedNames, overCapAfter:over, reversed:null};
+    STATE.rebalance.events.push(ev);
+    const sigs = rbSignals(); const cd = STATE.rebalance.settings.cooldownDays;
+    draft.sigs.forEach(k=>{ if(sigs.some(s=>s.key===k && !s.ack)) STATE.rebalance.acks.push({id:uid('ak'), key:k, by:draft.approver, reason:'Addressed in rebalance decision of '+todayStr(), date:todayStr(), until:addDays(todayStr(), cd)}); });
+    audit({type:'planning', entity:'Portfolio', action:'Rebalance recorded ('+draft.kind+'): '+RB_TRIGGERS[draft.trigger], before:'', after:(stoppedNames.length?stoppedNames.length+' in-flight program(s) stopped or paused: '+stoppedNames.join(', '):'no in-flight program stopped')+'; '+over+' TPM(s) over cap this month', reason:draft.approver+': '+draft.decision+' (cause: '+RB_CAUSES[draft.cause]+')'});
+    UI.rbDraft = null; UI.rbRecError = null; saveState(); render();
+  }
+  function rbReverseSave(){
+    const id = UI.rbRev, ev = STATE.rebalance.events.find(e=>e.id===id);
+    const v = x => { const el = document.getElementById(x); return el ? el.value.trim() : ''; };
+    const by = v('rbRevBy'), reason = v('rbRevReason');
+    if(!ev) return;
+    if(!by || !reason){ UI.rbError = 'A named person and a reason are required to mark a rebalance reversed.'; return render(); }
+    ev.reversed = {date:todayStr(), by, reason};
+    audit({type:'planning', entity:'Portfolio', action:'Rebalance marked reversed ('+ev.date+')', before:ev.decision, after:'reversed', reason:by+': '+reason});
+    UI.rbRev = null; UI.rbError = null; saveState(); render();
+  }
+  function rbCount(){ try{ return rbState(rbSignals()).live.length; }catch(e){ return 0; } }
+  function renderRebalance(){
+    ensureRebalance();
+    const R = STATE.rebalance, S = R.settings, sigs = rbSignals(), st = rbState(sigs);
+    const amber = st.level==='amber';
+    const col = amber ? 'var(--amber)' : 'var(--green)';
+    const label = amber ? 'REVIEW FOR REBALANCE' : 'HOLD STEADY';
+    const sub = amber ? st.live.length+' signal'+(st.live.length===1?'':'s')+' past threshold. A signal opens the question; a named person decides whether to rebalance.' : 'No signal is past its threshold'+(st.acked.length?' ('+st.acked.length+' acknowledged and quiet for now).':'.');
+    const groups = Object.keys(RB_TRIGGERS).filter(k=>['challenger','drift','cost','gate','dependency','okr','capacity','benefits'].indexOf(k)>=0);
+    const lamps = groups.map(k=>{ const n = st.live.filter(s=>s.type===k).length; return `<div style="display:flex;align-items:center;gap:7px;font-size:12px;padding:3px 0;"><span style="width:9px;height:9px;border-radius:50%;background:${n?'var(--amber)':'var(--green)'};display:inline-block;"></span><span style="color:${n?'var(--text)':'var(--text-muted)'};">${RB_TRIGGERS[k]}</span><span style="margin-left:auto;font-family:var(--mono);font-size:11px;color:var(--text-faint);">${n?n+' flagged':'clear'}</span></div>`; }).join('');
+    const sigHtml = st.live.map(s=>`<div style="border-top:1px solid var(--border);padding:8px 0;font-size:12.5px;"><div><span class="tag" style="color:var(--amber);border-color:var(--amber);">${RB_TRIGGERS[s.type]}</span> ${escHtml(s.text)}</div>${UI.rbAck===s.key ? `<div style="margin-top:8px;"><div class="grid2"><div><label>Your name</label><input id="rbAckBy"></div><div><label>Reason to hold (quiet for ${S.cooldownDays} days)</label><input id="rbAckReason" placeholder="Why this does not warrant a rebalance now"></div></div><button class="btn small" data-action="rb-ack-save">Acknowledge</button> <span class="pillbtn" data-action="rb-ack-cancel">Cancel</span></div>` : `<div style="margin-top:5px;"><span class="pillbtn" data-action="rb-ack-open" data-key="${escHtml(s.key)}">Acknowledge and hold\u2026</span></div>`}</div>`).join('');
+    const ackHtml = st.acked.length ? `<div style="font-size:11.5px;color:var(--text-faint);margin-top:8px;">Acknowledged: ${st.acked.map(s=>escHtml(s.entity)+' ('+RB_TRIGGERS[s.type].toLowerCase()+', until '+s.ack.until+' by '+escHtml(s.ack.by)+')').join('; ')}.</div>` : '';
+    // frequency signal
+    const yr = addDays(todayStr(), -365), ev = R.events.filter(e=>e.date>=yr);
+    const planned = ev.filter(e=>e.kind==='planned').length, unpl = ev.filter(e=>e.kind==='unplanned'), know = unpl.filter(e=>e.cause==='knowable').length;
+    const days = ev.map(e=>e.days).sort((a,b)=>a-b), med = days.length ? days[Math.floor(days.length/2)] : null;
+    const rev = ev.filter(e=>e.reversed).length;
+    const freq = `<div style="font-size:12.5px;color:var(--text-muted);line-height:1.7;"><strong style="color:var(--text);">Last 12 months, recorded:</strong> ${planned} planned, ${unpl.length} unplanned (${know} knowable at planning), ${rev} reversed${med!==null?'; median '+med+' day(s) from trigger to decision':''}. These are counts of recorded events, not a score for the PMO. Several unplanned rebalances with causes knowable at planning suggest the OKRs or estimates need another look; external shocks do not. Few decisions while signals stay open can mean triggers are being ignored.</div>`;
+    const dr = UI.rbDraft || {};
+    const sel = (id, obj, cur) => `<select id="${id}">${Object.keys(obj).map(k=>`<option value="${k}" ${cur===k?'selected':''}>${escHtml(obj[k])}</option>`).join('')}</select>`;
+    const sigChecks = st.live.length ? st.live.map(s=>`<label style="display:block;font-size:12px;font-weight:400;margin:2px 0;"><input type="checkbox" class="rbSig" value="${escHtml(s.key)}" ${(dr.sigs||[]).indexOf(s.key)>=0?'checked':''}> ${escHtml(s.entity)}: ${RB_TRIGGERS[s.type].toLowerCase()}</label>`).join('') : '<div style="font-size:12px;color:var(--text-faint);">No open signals. You can still record a rebalance caused by an external event.</div>';
+    const execs = STATE.programs.filter(p=>p.phase==='Execution').map(p=>`<label style="display:block;font-size:12px;font-weight:400;margin:2px 0;"><input type="checkbox" class="rbStop" value="${p.id}" ${(dr.stopped||[]).indexOf(p.id)>=0?'checked':''}> ${escHtml(p.name)}</label>`).join('') || '<div style="font-size:12px;color:var(--text-faint);">No program is in execution.</div>';
+    const hist = R.events.length ? R.events.slice().reverse().map(e=>`<tr><td style="font-size:12px;white-space:nowrap;">${e.date}</td><td style="font-size:12px;">${e.kind}</td><td style="font-size:12px;">${escHtml(RB_TRIGGERS[e.trigger]||e.trigger)}<div style="font-size:11px;color:var(--text-faint);">${escHtml(RB_CAUSES[e.cause]||'')}; ${e.days} day(s) to decide</div></td><td style="font-size:12.5px;">${escHtml(e.decision)}<div style="font-size:11px;color:var(--text-faint);">${e.stoppedNames.length?'In-flight stopped or paused: '+escHtml(e.stoppedNames.join(', ')):'No in-flight program stopped'}; ${e.overCapAfter} TPM(s) over cap that month. Approver: ${escHtml(e.approver)}</div></td><td style="font-size:12px;">${e.reversed ? '<span style="color:var(--amber);">Reversed '+e.reversed.date+'</span><div style="font-size:11px;color:var(--text-faint);">'+escHtml(e.reversed.by+': '+e.reversed.reason)+'</div>' : (UI.rbRev===e.id ? `<input id="rbRevBy" placeholder="Your name" style="margin-bottom:4px;"><input id="rbRevReason" placeholder="Why reversed" style="margin-bottom:4px;"><button class="btn small" data-action="rb-rev-save">Save</button>` : `<span class="pillbtn" data-action="rb-rev-open" data-id="${e.id}">Mark reversed\u2026</span>`)}</td></tr>`).join('') : '';
+    return `
+      <div class="card" style="border-color:${col};">
+        <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:8px;">
+          <span class="${amber?'rb-pulse':''}" style="width:16px;height:16px;border-radius:50%;background:${col};display:inline-block;"></span>
+          <div style="font-family:var(--disp);font-weight:600;font-size:15px;color:${col};">Rebalance meter: ${label}</div>
+        </div>
+        <div style="font-size:12.5px;color:var(--text-muted);margin-bottom:10px;">${sub} Rule-based from data in this app; thresholds below are unvalidated defaults. Mandatory work and strategic shifts are not detected yet, and neither are product/platform mix drift or stale programs.</div>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:0 28px;margin-bottom:6px;">${lamps}</div>
+        ${UI.rbError ? `<div style="border:1px solid var(--red);background:rgba(225,90,90,0.07);border-radius:8px;padding:8px 12px;margin:8px 0;font-size:12.5px;">${escHtml(UI.rbError)}</div>` : ''}
+        ${sigHtml}${ackHtml}
+        <details style="margin-top:10px;"><summary style="cursor:pointer;font-size:12.5px;color:var(--text-muted);">Thresholds (edit)</summary>
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:8px 0;">
+            <div><label>Challenger margin (score pts)</label><input id="rbSetMargin" type="number" min="0" value="${S.margin}"></div>
+            <div><label>Drift: months later</label><input id="rbSetDriftM" type="number" min="0" value="${S.driftMonths}"></div>
+            <div><label>Drift: % over budget</label><input id="rbSetDriftP" type="number" min="0" value="${S.driftBudgetPct}"></div>
+            <div><label>Quiet period (days)</label><input id="rbSetCool" type="number" min="0" value="${S.cooldownDays}"></div>
+          </div><button class="btn small" data-action="rb-settings-save">Save thresholds</button>
+        </details>
+      </div>
+      <div class="card">
+        <div style="font-family:var(--disp);font-weight:600;font-size:14px;margin-bottom:6px;">Rebalance record</div>
+        ${freq}
+        <details style="margin-top:10px;" ${UI.rbRecError||UI.rbDraft?'open':''}><summary style="cursor:pointer;font-size:12.5px;color:var(--text-muted);">Record a rebalance decision</summary>
+          <div style="font-size:12px;color:var(--text-faint);margin:8px 0;">Records the decision and what it affected; the cut-line and Quarterly Plan commit are where the actual changes are made. Signals you tick are acknowledged for the quiet period.</div>
+          ${UI.rbRecError ? `<div style="border:1px solid var(--red);background:rgba(225,90,90,0.07);border-radius:8px;padding:8px 12px;margin-bottom:8px;font-size:12.5px;">${escHtml(UI.rbRecError)}</div>` : ''}
+          <div class="grid2"><div><label>Type</label>${sel('rbKind',{planned:'Planned rebalance', unplanned:'Unplanned (mid-quarter)'}, dr.kind||'planned')}</div><div><label>Trigger</label>${sel('rbTrigger', RB_TRIGGERS, dr.trigger||'challenger')}</div></div>
+          <div class="grid2"><div><label>Cause</label>${sel('rbCause', RB_CAUSES, dr.cause||'planned')}</div><div><label>Date the trigger arose</label><input id="rbTDate" type="date" value="${dr.tdate||todayStr()}"></div></div>
+          <label>Signals this addresses</label>${sigChecks}
+          <label style="margin-top:8px;">In-flight programs stopped or paused</label>${execs}
+          <label style="margin-top:8px;">What was decided, and what moved?</label><textarea id="rbDecision" placeholder="Options considered, the choice, and the reasoning">${escHtml(dr.decision||'')}</textarea>
+          <div class="grid2"><div><label>Approver (name / role)</label><input id="rbApprover" value="${escHtml(dr.approver||'')}"></div><div></div></div>
+          <button class="btn small" data-action="rb-record">Record decision</button>
+        </details>
+        ${hist ? `<table style="margin-top:12px;"><thead><tr><th>Date</th><th>Type</th><th>Trigger</th><th>Decision</th><th>Reversed?</th></tr></thead><tbody>${hist}</tbody></table>` : ''}
+      </div>`;
+  }
+
   function renderQuarterly(){
     const label = UI.qtr || quarterOf(todayStr());
     UI.qtr = label;
@@ -2810,6 +2993,7 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
         <span class="tag" style="color:${status.c};border-color:${status.c};">${status.t}</span>
         <span style="font-size:11.5px;color:var(--text-faint);">Quarters are calendar quarters.</span>
       </div>
+      ${renderRebalance()}
       <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:18px;">
         ${step(1,'Inputs', Object.keys(okrs).length+' OKRs in play; '+supply+' pts of capped TPM capacity')}
         ${step(2,'Demand', rows.length+' open programs'+(pendingIntake?'; '+pendingIntake+' intake request(s) waiting':''))}
@@ -3329,7 +3513,7 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
     {n:2, gap:'Shared database', need:'Multi-user data with history and backups. Today all data is stored in the browser.', phase:'Phase 1'},
     {n:3, gap:'Integrations', need:'Approved program creates its Jira structure; Tempo hours feed actuals and capitalization; documents publish to Confluence or Glean; Slack or Teams notifications. Jira and Confluence mock-ups exist; nothing is connected.', phase:'Phase 2'},
     {n:4, gap:'Admin settings', need:'OKRs, scoring weights, rigor thresholds, the 80% capacity guardrail and the TPM roster are written into the code today. Needs a first-time setup wizard and role-based starting views.', phase:'Phase 1'},
-    {n:5, gap:'Running a quarter', need:'A logged executive override, recorded cut-line decisions and bi-weekly business review views (2\u00d72; launched, upcoming, delayed). Partly built: the cut-line what-if (Priority Ranking), a Quarterly Plan that commits a funded set as a versioned baseline, compares it with today and records a quarter-end review, and change requests measured against that baseline. Still to come: the executive override and bi-weekly views.', phase:'Phase 3'},
+    {n:5, gap:'Running a quarter', need:'A logged executive override, recorded cut-line decisions and bi-weekly business review views (2\u00d72; launched, upcoming, delayed). Partly built: the cut-line what-if (Priority Ranking), a Quarterly Plan that commits a funded set as a versioned baseline, compares it with today and records a quarter-end review, change requests measured against that baseline, and a rule-based rebalance meter with a recorded-decision log. Still to come: mandatory-work and strategic-shift triggers, the executive override and bi-weekly views.', phase:'Phase 3'},
     {n:6, gap:'AI governance', need:'Versioned prompts, output checks, data rules for what may go to a model, and cost limits.', phase:'Phases 0\u20131'},
     {n:7, gap:'Engineering basics', need:'Split into front end and back end, automated tests, a deployment pipeline, and accessibility.', phase:'Phase 1'}
   ];
@@ -4017,6 +4201,13 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
     else if(action==='sim-confluence'){ const p = getProgram(UI.programId); if(p) simulateConfluence(p); }
     else if(action==='benefit-add'){ const p = getProgram(UI.programId); if(p) addBenefitMeasurement(p); }
     else if(action==='quarter-commit'){ commitQuarter(); }
+    else if(action==='rb-ack-open'){ UI.rbAck = el.dataset.key; UI.rbError = null; render(); }
+    else if(action==='rb-ack-cancel'){ UI.rbAck = null; UI.rbError = null; render(); }
+    else if(action==='rb-ack-save'){ rbAckSave(); }
+    else if(action==='rb-settings-save'){ rbSettingsSave(); }
+    else if(action==='rb-record'){ rbRecord(); }
+    else if(action==='rb-rev-open'){ UI.rbRev = el.dataset.id; UI.rbError = null; render(); }
+    else if(action==='rb-rev-save'){ rbReverseSave(); }
     else if(action==='quarter-review'){ saveQuarterReview(); }
     else if(action==='cut-set'){
       const rows = cutRows(), c = cutState(rows);
