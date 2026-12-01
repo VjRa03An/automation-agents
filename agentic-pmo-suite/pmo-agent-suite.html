@@ -1282,6 +1282,20 @@ Quantified data on file: ${p.initiativeType==='Platform'
       if(g) add('amber', 'The plan was approved at the Plan Approval Gate on '+g.date+'; a scope change may mean re-baselining the plan.');
       if(p.phase==='Execution' || p.phase==='Closing') add('amber', 'The program is in '+p.phase+'; scope changes this late usually carry schedule or cost impact.');
     }
+    const bl = baselineFor(p);
+    if(bl){
+      const tag = 'Committed baseline ('+bl.quarter+' v'+bl.version+')';
+      if(cr.type==='schedule'){
+        const be = monthIdx(bl.b.end), ne = monthIdx((cr.to||{}).end);
+        if(be!==null && ne!==null){ const dd = ne - be; add(dd>0?'amber':'info', tag+' ends '+bl.b.end+'; this puts the program '+(dd===0 ? 'back on it.' : Math.abs(dd)+' month(s) '+(dd>0?'past':'ahead of')+' the commitment.')); }
+      } else if(cr.type==='budget'){
+        const bb = parseBudgetNum(bl.b.budget), nb = parseBudgetNum((cr.to||{}).budget);
+        if(bb>0 && nb>0){ const dd = nb - bb; add(dd>0?'amber':'info', tag+' budget is '+fmtMoney(bb)+'; this moves it '+(dd>=0?'+':'-')+fmtMoney(Math.abs(dd))+' from the commitment.'); }
+      } else if(cr.type==='allocation'){
+        const a = bl.b.allocations.find(x=>x.tpmId===(cr.to||{}).tpmId);
+        add('info', tag+' allocation for this TPM was '+(a?a.pct:0)+'%.');
+      } else add('info', 'This program is in the '+tag+'; a scope change here changes what was committed.');
+    }
     if(changeStale(p, cr)) add('red', 'The program has changed since this request was submitted, so the "from" value is out of date.');
     return {lines, overCap, invalid, stale: changeStale(p, cr)};
   }
@@ -1964,6 +1978,7 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
       priority: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 19V10M12 19V5M20 19v-6"/></svg>',
       audit: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M6 3h9l4 4v14H6z"/><path d="M9 12h7M9 16h7M9 8h3"/></svg>',
       rigor: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 16a8 8 0 0 1 16 0"/><path d="M12 16l4-5"/><circle cx="12" cy="16" r="1.2"/></svg>',
+      quarter: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/></svg>',
       start: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="9"/><path d="M10 8l6 4-6 4z"/></svg>',
       roadmap: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 12h4l2-7 4 14 2-7h6"/></svg>'
     };
@@ -1973,6 +1988,7 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
   function renderRail(){
     const items = [
       {key:'start', label:'Getting Started'},
+      {key:'quarter', label:'Quarterly Plan'},
       {key:'tracker', label:'Portfolio Tracker'},
       {key:'priority', label:'Priority Ranking'},
       {key:'rigor', label:'Rigor Meter'},
@@ -2635,6 +2651,142 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
       </div>`;
   }
 
+  // ---------------- Quarterly plan ----------------
+  // The quarter is the planning wrapper: look at demand, draw the cut line (the Cut-Line Scenarios section),
+  // and have a named approver commit the funded set. Committing freezes a baseline (end date, budget and TPM
+  // allocation of each funded program). Re-committing creates a new baseline version and needs a rationale.
+  // Change control measures requests against the latest baseline. Intake stays continuous; nothing here
+  // cancels or defunds a program.
+  function quarterOf(dateStr){ const m = /^(\d{4})-(\d{2})/.exec(dateStr||''); return m ? m[1]+'-Q'+(Math.floor((parseInt(m[2],10)-1)/3)+1) : null; }
+  function nextQuarter(label){ const a = label.split('-Q').map(Number); return a[1]===4 ? (a[0]+1)+'-Q1' : a[0]+'-Q'+(a[1]+1); }
+  function quarterOptions(){
+    const list = [quarterOf(todayStr())];
+    for(let i=0;i<3;i++) list.push(nextQuarter(list[list.length-1]));
+    (STATE.quarters||[]).forEach(q=>{ if(list.indexOf(q.label)<0) list.push(q.label); });
+    return list.sort();
+  }
+  function getQuarter(label){ return (STATE.quarters||[]).find(q=>q.label===label); }
+  function latestCommit(q){ return q && q.commits && q.commits.length ? q.commits[q.commits.length-1] : null; }
+  function baselineFor(p){
+    const qs = (STATE.quarters||[]).filter(q=>latestCommit(q)).sort((a,b)=>String(b.label).localeCompare(String(a.label)));
+    for(let i=0;i<qs.length;i++){
+      const c = latestCommit(qs[i]); const b = c.baseline.find(x=>x.programId===p.id);
+      if(b) return {quarter:qs[i].label, version:c.version, b};
+    }
+    return null;
+  }
+  function commitQuarter(){
+    const label = UI.qtr || quarterOf(todayStr());
+    const v = id => { const el = document.getElementById(id); return el ? el.value.trim() : ''; };
+    const err = msg => { UI.qtrError = msg; render(); };
+    const approver = v('qApprover'), rationale = v('qRationale');
+    const rows = cutRows(), c = cutState(rows), sc = cutScenario(rows, c.n, c.pins);
+    let q = getQuarter(label);
+    const prior = latestCommit(q);
+    if(!approver) return err('Enter the approver\u2019s name. A commitment is attributed to a person.');
+    if(!sc.funded.length) return err('Nothing is funded in this scenario. Move the cut line before committing.');
+    if(prior && !rationale) return err('A rationale is required to re-baseline a committed quarter.');
+    const flags = sc.warnings.filter(w=>w.level==='red' || /cap\./.test(w.text));
+    if(flags.length && !window.confirm('This scenario has serious knock-on effects:\n- '+flags.map(w=>w.text).join('\n- ')+'\n\nCommit anyway?')) return;
+    if(!q){ q = {id:uid('qt'), label, commits:[]}; STATE.quarters = (STATE.quarters||[]).concat([q]); }
+    const commit = {version:q.commits.length+1, approver, rationale, date:todayStr(),
+      baseline: sc.funded.map(r=>({programId:r.p.id, name:r.p.name, end:r.p.endDate||'', budget:r.p.budget||'', score:r.scored?r.score:null,
+        allocations:(r.p.tpmAllocations||[]).map(a=>({tpmId:a.tpmId, name:(getTpm(a.tpmId)||{}).name||'TPM', pct:Number(a.pct)||0}))})),
+      cut: sc.cut.map(r=>({programId:r.p.id, name:r.p.name})), summary: cutSummary(sc),
+      warnings: sc.warnings.filter(w=>w.level!=='info').map(w=>w.text)};
+    q.commits.push(commit);
+    audit({type:'planning', entityId:'', entity:'Quarter '+label, action:'Quarter '+(prior?'re-baselined':'committed')+': '+label+' v'+commit.version, before:prior?(prior.baseline.length+' funded'):'', after:commit.baseline.length+' funded, '+commit.cut.length+' not funded ('+(commit.cut.map(x=>x.name).join(', ')||'none')+')', reason:(rationale||'Approver: '+approver)+(flags.length?' (knock-on effects acknowledged)':'')});
+    UI.qtrError = null; saveState(); render();
+  }
+  function renderQuarterly(){
+    const label = UI.qtr || quarterOf(todayStr());
+    UI.qtr = label;
+    const q = getQuarter(label), cm = latestCommit(q);
+    const rows = cutRows(), c = cutState(rows);
+    const pendingIntake = (STATE.intake||[]).filter(i=>i.status==='pending').length;
+    const okrs = {}; rows.forEach(r=>{ if(r.okr) okrs[r.okr] = (okrs[r.okr]||0)+1; });
+    const supply = STATE.tpms.reduce((a,t)=>a+effectiveCap(t),0);
+    const opts = quarterOptions().map(l=>`<option value="${l}" ${l===label?'selected':''}>${l}${getQuarter(l)&&latestCommit(getQuarter(l))?' (committed)':''}</option>`).join('');
+    const status = cm ? {t:'Committed v'+cm.version, c:'var(--green)'} : {t:'Planning', c:'var(--amber)'};
+    const step = (n, title, line) => `<div style="flex:1;min-width:150px;border:1px solid var(--border);border-radius:8px;padding:9px 11px;"><div style="font-family:var(--mono);font-size:10.5px;color:var(--text-faint);">STEP ${n}</div><div style="font-weight:600;font-size:13px;margin:2px 0;">${title}</div><div style="font-size:11.5px;color:var(--text-muted);">${line}</div></div>`;
+    // committed vs current
+    let run = '';
+    if(cm){
+      const byId = {}; rows.forEach(r=>{ byId[r.p.id] = r; });
+      const drift = (a,b)=>{ const x = monthIdx(a), y = monthIdx(b); return (x===null||y===null) ? null : y-x; };
+      const lines = cm.baseline.map(b=>{
+        const p = getProgram(b.programId);
+        if(!p) return `<tr><td>${escHtml(b.name)}</td><td colspan="5" style="color:var(--text-faint);">Program no longer exists.</td></tr>`;
+        const d = drift(b.end, p.endDate), bud0 = parseBudgetNum(b.budget), bud1 = parseBudgetNum(p.budget);
+        const tp0 = b.allocations.reduce((a,x)=>a+x.pct,0), tp1 = (p.tpmAllocations||[]).reduce((a,x)=>a+(Number(x.pct)||0),0);
+        const pend = (p.changeRequests||[]).filter(x=>x.status==='pending').length;
+        const col = v => v ? 'var(--amber)' : 'var(--text)';
+        return `<tr class="rowlink" data-action="open-program" data-id="${p.id}">
+          <td>${escHtml(p.name)}${p.phase==='Closed'?' <span class="tag">closed</span>':''}</td>
+          <td style="font-family:var(--mono);font-size:12px;color:${col(d)};">${escHtml(b.end||'\u2014')} \u2192 ${escHtml(p.endDate||'\u2014')}${d?' ('+(d>0?'+':'')+d+' mo)':''}</td>
+          <td style="font-family:var(--mono);font-size:12px;color:${col(bud0!==bud1)};">${fmtMoney(bud0)} \u2192 ${fmtMoney(bud1)}</td>
+          <td style="font-family:var(--mono);font-size:12px;color:${col(tp0!==tp1)};">${tp0}% \u2192 ${tp1}%</td>
+          <td>${ragBadge(p.status)}</td>
+          <td style="font-size:12px;">${pend?pend+' change request(s) pending':'\u2014'}</td>
+        </tr>`;
+      }).join('');
+      const inBase = {}; cm.baseline.forEach(b=>{ inBase[b.programId] = true; }); cm.cut.forEach(x=>{ inBase[x.programId] = true; });
+      const added = rows.filter(r=>!inBase[r.p.id]);
+      const deferred = cm.cut.map(x=>getProgram(x.programId)).filter(p=>p && p.phase!=='Closed');
+      run = `
+        <div class="card">
+          <div style="font-family:var(--disp);font-weight:600;font-size:14px;margin-bottom:4px;">Step 5: Run the quarter. Committed baseline vs today</div>
+          <div style="font-size:12px;color:var(--text-faint);margin-bottom:8px;">Baseline v${cm.version}, committed ${cm.date} by ${escHtml(cm.approver)}. Amber means it has moved since the commitment. Changes go through change control, which now measures against this baseline.</div>
+          <table>
+            <thead><tr><th>Committed program</th><th>End date</th><th>Budget</th><th>TPM load</th><th>RAG</th><th>Changes</th></tr></thead>
+            <tbody>${lines}</tbody>
+          </table>
+          ${added.length ? `<div style="font-size:12.5px;color:var(--amber);margin-top:10px;">Open since the commitment but not in the baseline: ${escHtml(added.map(r=>r.p.name).join(', '))}.</div>` : ''}
+          ${deferred.length ? `<div style="font-size:12.5px;color:var(--text-muted);margin-top:6px;">Not funded at commit and still open: ${escHtml(deferred.map(p=>p.name).join(', '))}.</div>` : ''}
+          ${cm.warnings.length ? `<div style="font-size:11.5px;color:var(--text-faint);margin-top:8px;">Acknowledged at commit: ${escHtml(cm.warnings.join(' '))}</div>` : ''}
+        </div>`;
+    }
+    const history = q && q.commits.length ? q.commits.slice().reverse().map(x=>`<tr><td style="font-family:var(--mono);">v${x.version}</td><td style="font-size:12px;white-space:nowrap;">${x.date}</td><td style="font-size:12.5px;">${escHtml(x.approver)}</td><td style="font-size:12px;">${x.baseline.length} funded, ${x.cut.length} not funded<div style="font-size:11px;color:var(--text-faint);">Not funded: ${escHtml(x.cut.map(y=>y.name).join(', ')||'none')}</div></td><td style="font-size:12px;color:var(--text-muted);">${escHtml(x.rationale||'')}</td></tr>`).join('') : '';
+    return `
+      <div class="pagehead"><h1>Quarterly Plan</h1><p>The planning cycle in one place: set the inputs, review demand, draw the cut line, commit, then run against the baseline. Intake stays continuous; this is the wrapper around it.</p></div>
+      <div class="card" style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;">
+        <label style="margin:0;">Quarter</label>
+        <select id="qtrSel" style="width:170px;margin:0;">${opts}</select>
+        <span class="tag" style="color:${status.c};border-color:${status.c};">${status.t}</span>
+        <span style="font-size:11.5px;color:var(--text-faint);">Quarters are calendar quarters.</span>
+      </div>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:18px;">
+        ${step(1,'Inputs', Object.keys(okrs).length+' OKRs in play; '+supply+' pts of capped TPM capacity')}
+        ${step(2,'Demand', rows.length+' open programs'+(pendingIntake?'; '+pendingIntake+' intake request(s) waiting':''))}
+        ${step(3,'Cut line', 'Fund top '+c.n+' of '+rows.length)}
+        ${step(4,'Commit', cm ? 'v'+cm.version+' by '+escHtml(cm.approver) : 'Not committed')}
+        ${step(5,'Run', cm ? 'Tracked against baseline' : 'Needs a commitment')}
+        ${step(6,'Review', 'Not built yet')}
+      </div>
+      <div class="card">
+        <div style="font-family:var(--disp);font-weight:600;font-size:14px;margin-bottom:6px;">Steps 1 and 2: Inputs and demand</div>
+        <div style="font-size:12.5px;color:var(--text-muted);line-height:1.7;">
+          <strong style="color:var(--text);">OKRs in play:</strong> ${Object.keys(okrs).length ? Object.keys(okrs).map(k=>escHtml(k)+' ('+okrs[k]+')').join('; ') : 'none tied yet'}. These are set in the code today; a real tool would let the PMO lead enter them here.<br>
+          <strong style="color:var(--text);">Capacity:</strong> ${STATE.tpms.map(t=>escHtml(t.name)+' '+effectiveCap(t)+'%').join(', ')} (80% of stated capacity each). <span class="navbtn" style="display:inline-flex;padding:0 6px;" data-action="nav" data-view="team">See the heat map</span><br>
+          <strong style="color:var(--text);">Demand:</strong> every open program is a candidate below. ${pendingIntake ? pendingIntake+' pending intake request(s) are not programs yet; approve them in <span class="navbtn" style="display:inline-flex;padding:0 6px;" data-action="nav" data-view="intake">Intake</span> to include them.' : 'No intake requests are waiting.'}
+        </div>
+      </div>
+      <div style="font-family:var(--disp);font-weight:600;font-size:14px;margin:4px 0 -14px;">Step 3: Draw the cut line</div>
+      ${renderCutLine()}
+      <div class="card" style="margin-top:6px;">
+        <div style="font-family:var(--disp);font-weight:600;font-size:14px;margin-bottom:4px;">Step 4: ${cm ? 'Re-baseline' : 'Commit'} ${label}</div>
+        <div style="font-size:12px;color:var(--text-faint);margin-bottom:10px;">Commits the funded set above (${rows.length ? cutScenario(rows, c.n, c.pins).funded.length : 0} program(s)) and freezes each one's end date, budget and TPM allocation as the baseline. Nothing is cancelled or defunded; programs not funded stay as they are.</div>
+        ${UI.qtrError ? `<div style="border:1px solid var(--red);background:rgba(225,90,90,0.07);border-radius:8px;padding:8px 12px;margin-bottom:10px;font-size:12.5px;">${escHtml(UI.qtrError)}</div>` : ''}
+        <div class="grid2"><div><label>Approver (name / role)</label><input id="qApprover" placeholder="e.g. Dennis, VP Engineering"></div><div></div></div>
+        <label>Rationale <span style="color:var(--text-faint);font-weight:400;">${cm ? '(required to re-baseline)' : '(optional for the first commit)'}</span></label>
+        <textarea id="qRationale" placeholder="What was decided and why?"></textarea>
+        <button class="btn small" data-action="quarter-commit">${cm ? 'Re-baseline '+label : 'Commit '+label}</button>
+      </div>
+      ${run}
+      ${history ? `<div class="card"><div style="font-family:var(--disp);font-weight:600;font-size:14px;margin-bottom:8px;">Baseline history</div><table><thead><tr><th>Version</th><th>Date</th><th>Approver</th><th>Decision</th><th>Rationale</th></tr></thead><tbody>${history}</tbody></table></div>` : ''}
+      <div class="card" style="font-size:12px;color:var(--text-faint);line-height:1.6;">Step 6, the quarter-end review (committed against delivered, with benefits measured), is not built yet; the Benefits tab on each program holds the measurements it would use. Bi-weekly business review views are also still to come.</div>`;
+  }
+
   function renderPriorityRanking(){
     const maxScore = 5+5+2+2+9;
     const scored = STATE.programs.map(p=>({p, s: computeIntakeScore(p)}));
@@ -3121,7 +3273,7 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
     {n:2, gap:'Shared database', need:'Multi-user data with history and backups. Today all data is stored in the browser.', phase:'Phase 1'},
     {n:3, gap:'Integrations', need:'Approved program creates its Jira structure; Tempo hours feed actuals and capitalization; documents publish to Confluence or Glean; Slack or Teams notifications. Jira and Confluence mock-ups exist; nothing is connected.', phase:'Phase 2'},
     {n:4, gap:'Admin settings', need:'OKRs, scoring weights, rigor thresholds, the 80% capacity guardrail and the TPM roster are written into the code today. Needs a first-time setup wizard and role-based starting views.', phase:'Phase 1'},
-    {n:5, gap:'Running a quarter', need:'A logged executive override, recorded cut-line decisions and bi-weekly business review views (2\u00d72; launched, upcoming, delayed). The cut-line what-if (Priority Ranking) and mid-quarter change requests (Change Control) are partly built.', phase:'Phase 3'},
+    {n:5, gap:'Running a quarter', need:'A logged executive override, recorded cut-line decisions and bi-weekly business review views (2\u00d72; launched, upcoming, delayed). Partly built: the cut-line what-if (Priority Ranking), a Quarterly Plan that commits a funded set as a versioned baseline and compares it with today, and change requests measured against that baseline. Still to come: the executive override and bi-weekly views.', phase:'Phase 3'},
     {n:6, gap:'AI governance', need:'Versioned prompts, output checks, data rules for what may go to a model, and cost limits.', phase:'Phases 0\u20131'},
     {n:7, gap:'Engineering basics', need:'Split into front end and back end, automated tests, a deployment pipeline, and accessibility.', phase:'Phase 1'}
   ];
@@ -3399,6 +3551,7 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
     {view:'intake', label:'Review an intake request', hint:'Try the Aurora request, or paste a transcript to fill the form.'},
     {view:'team', label:'See TPM capacity', hint:'Heat map by month and when each TPM is next available.'},
     {view:'audit', label:'Read the Audit Log', hint:'Entries marked sample are illustrative examples.'},
+    {view:'quarter', label:'Open the Quarterly Plan', hint:'Draw a cut line and see what committing a quarter records.'},
     {view:'roadmap', label:'Read the Roadmap & Scope', hint:'What is built, what is partial, and what is missing.'}
   ];
 
@@ -3525,6 +3678,7 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
     else if(UI.view==='rigor') mainHtml = renderRigor();
     else if(UI.view==='audit') mainHtml = renderAudit();
     else if(UI.view==='start') mainHtml = renderStart();
+    else if(UI.view==='quarter') mainHtml = renderQuarterly();
 
     app.innerHTML = `${renderRail()}<main>${mainHtml}<div class="footer-credit">PMO Agent Suite \u00b7 agents run on Claude \u00b7 built by Venkatesh Subramanyam</div></main>${renderTourOverlay()}`;
     attachFormHandlers();
@@ -3806,6 +3960,7 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
     else if(action==='sim-jira'){ const p = getProgram(UI.programId); if(p) simulateJira(p); }
     else if(action==='sim-confluence'){ const p = getProgram(UI.programId); if(p) simulateConfluence(p); }
     else if(action==='benefit-add'){ const p = getProgram(UI.programId); if(p) addBenefitMeasurement(p); }
+    else if(action==='quarter-commit'){ commitQuarter(); }
     else if(action==='cut-set'){
       const rows = cutRows(), c = cutState(rows);
       const mode = el.dataset.mode;
@@ -3896,6 +4051,7 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
     if(t.id==='actorInput'){ STATE.actor = t.value.trim(); saveState(); }
     else if(t.id==='auditType'){ UI.auditFilter.type = t.value; render(); }
     else if(t.id==='auditQuery'){ UI.auditFilter.q = t.value; render(); }
+    else if(t.id==='qtrSel'){ UI.qtr = t.value; UI.qtrError = null; render(); }
     else if(t.id==='cutN'){ const c = cutState(cutRows()); c.n = Number(t.value)||0; render(); }
     else if(t.id==='cutCeiling'){ const c = cutState(cutRows()); c.ceiling = t.value; }
     else if(t.id==='capNeed'){ UI.capNeed = Math.max(0, Math.min(100, Number(t.value)||0)); render(); }
