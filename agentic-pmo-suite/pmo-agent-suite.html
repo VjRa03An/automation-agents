@@ -2774,7 +2774,7 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
     const r = STATE.rebalance;
     r.settings = Object.assign({margin:3, driftMonths:3, driftBudgetPct:10, cooldownDays:90, reservePct:10, replanThreshold:10}, r.settings||{});
     r.settings.reservePct = Math.max(0, Math.min(RB_RESERVE_MAX, Number(r.settings.reservePct)||0));
-    r.acks = r.acks || []; r.events = r.events || []; r.declared = r.declared || [];
+    r.acks = r.acks || []; r.events = r.events || []; r.declared = r.declared || []; r.replans = r.replans || [];
   }
   function addDays(dateStr, n){ const d = new Date(dateStr+'T00:00:00Z'); d.setUTCDate(d.getUTCDate()+n); return d.toISOString().slice(0,10); }
   function daysBetween(a, b){ return Math.round((new Date(b+'T00:00:00Z') - new Date(a+'T00:00:00Z'))/86400000); }
@@ -2839,8 +2839,8 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
   }
   // Programs touched (stopped or brought in) by recorded rebalances in a quarter. Past the threshold the better move is to stop and replan.
   function rbTouched(label, extra){
-    ensureRebalance(); const set = {};
-    STATE.rebalance.events.forEach(e=>{ if(quarterOf(e.date)===label && !e.void) (e.stopped||[]).concat(e.started||[]).forEach(id=>{ set[id] = true; }); });
+    ensureRebalance(); let set = {};
+    STATE.rebalance.events.forEach(e=>{ if(quarterOf(e.date)!==label || e.void) return; if(e.kind==='replan'){ set = {}; return; } (e.stopped||[]).concat(e.started||[]).forEach(id=>{ set[id] = true; }); });
     (extra||[]).forEach(id=>{ set[id] = true; });
     return Object.keys(set).length;
   }
@@ -2921,6 +2921,39 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
     audit({type:'planning', entity:'Portfolio', action:(dc.kind==='mandatory'?'Mandatory work':'Strategic shift')+' resolved: '+dc.title, before:'open', after:'resolved', reason:by+': '+note+(ev?' (linked to a recorded rebalance)':'')});
     UI.dcRes = null; UI.dcError = null; saveState(); render();
   }
+  // Full replan: stop, replan the quarter, restart. It needs BOTH a product and an engineering leader (for a business line,
+  // the CPO or its top product leader, and the top engineering leader), and they must be different people.
+  const RP_ROLES = {product:'Product leader (CPO or top product leader for the business line)', engineering:'Engineering leader (top engineering leader for the business line)'};
+  function rbReplanRequest(){
+    ensureRebalance();
+    const v = id => { const el = document.getElementById(id); return el ? el.value.trim() : ''; };
+    const d = {bl:v('rpBl'), by:v('rpBy'), cause:v('rpCause'), why:v('rpWhy')};
+    UI.rpDraft = d;
+    if(!d.bl || !d.by || !d.why){ UI.rpError = 'The business line, the requester\u2019s name and the reason are all required.'; return render(); }
+    STATE.rebalance.replans.push({id:uid('rp'), quarter:quarterOf(todayStr()), businessLine:d.bl, requestedBy:d.by, cause:d.cause, why:d.why, date:todayStr(), status:'pending', approvals:{product:null, engineering:null}});
+    audit({type:'planning', entity:d.bl, action:'Full replan requested for '+quarterOf(todayStr()), before:'', after:'awaiting product and engineering approval', reason:d.by+': '+d.why});
+    UI.rpDraft = null; UI.rpError = null; saveState(); render();
+  }
+  function rbReplanDecide(id, role, decision){
+    const rp = STATE.rebalance.replans.find(x=>x.id===id); if(!rp || rp.status!=='pending') return;
+    const v = x => { const el = document.getElementById(x); return el ? el.value.trim() : ''; };
+    const by = v('rpName_'+id+'_'+role), note = v('rpNote_'+id+'_'+role);
+    const err = m => { UI.rpError = m; render(); };
+    if(!by) return err('Enter the '+role+' leader\u2019s name. Each approval is attributed to a person.');
+    if(decision==='declined' && !note) return err('A reason is required to decline a replan.');
+    const other = rp.approvals[role==='product'?'engineering':'product'];
+    if(other && other.by.toLowerCase()===by.toLowerCase()) return err('The product and engineering approvals must come from two different people.');
+    rp.approvals[role] = {by, note, decision, date:todayStr()};
+    audit({type:'planning', entity:rp.businessLine, action:'Full replan '+decision+' by '+role+' leader', before:'', after:by, reason:note||'(no note)'});
+    if(decision==='declined'){ rp.status = 'declined'; }
+    else if(rp.approvals.product && rp.approvals.engineering && rp.approvals.product.decision==='approved' && rp.approvals.engineering.decision==='approved'){
+      rp.status = 'approved'; rp.approvedOn = todayStr();
+      STATE.rebalance.events.push({id:uid('rb'), date:todayStr(), triggerDate:rp.date, days:daysBetween(rp.date, todayStr()), kind:'replan', trigger:'replan', cause:rp.cause,
+        approver:'Product: '+rp.approvals.product.by+'; Engineering: '+rp.approvals.engineering.by, decision:'Full replan for '+rp.businessLine+': '+rp.why, signals:[], stopped:[], stoppedNames:[], started:[], startedNames:[], affectedTpms:[], overCapAfter:0, reversed:null});
+      audit({type:'planning', entity:rp.businessLine, action:'Full replan approved for '+rp.quarter, before:'', after:'both approvals in; rebalance counter reset', reason:'Product: '+rp.approvals.product.by+'; Engineering: '+rp.approvals.engineering.by});
+    }
+    UI.rpError = null; saveState(); render();
+  }
   function rbCount(){ try{ const st = rbState(rbSignals()); return st.live.length + st.decl.length + (st.replan?1:0); }catch(e){ return 0; } }
   function renderRebalance(){
     ensureRebalance();
@@ -2941,17 +2974,29 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
     const ackHtml = st.acked.length ? `<div style="font-size:11.5px;color:var(--text-faint);margin-top:8px;">Acknowledged: ${st.acked.map(s=>escHtml(s.entity)+' ('+RB_TRIGGERS[s.type].toLowerCase()+', until '+s.ack.until+' by '+escHtml(s.ack.by)+')').join('; ')}.</div>` : '';
     // frequency signal
     const yr = addDays(todayStr(), -365), ev = R.events.filter(e=>e.date>=yr);
-    const planned = ev.filter(e=>e.kind==='planned').length, unpl = ev.filter(e=>e.kind==='unplanned'), know = unpl.filter(e=>e.cause==='knowable').length;
+    const replans = ev.filter(e=>e.kind==='replan').length, planned = ev.filter(e=>e.kind==='planned').length, unpl = ev.filter(e=>e.kind==='unplanned'), know = unpl.filter(e=>e.cause==='knowable').length;
     const days = ev.map(e=>e.days).sort((a,b)=>a-b), med = days.length ? days[Math.floor(days.length/2)] : null;
     const rev = ev.filter(e=>e.reversed).length;
-    const freq = `<div style="font-size:12.5px;color:var(--text-muted);line-height:1.7;"><strong style="color:var(--text);">Last 12 months, recorded:</strong> ${planned} planned, ${unpl.length} unplanned (${know} knowable at planning), ${rev} reversed${med!==null?'; median '+med+' day(s) from trigger to decision':''}. These are counts of recorded events, not a score for the PMO. Several unplanned rebalances with causes knowable at planning suggest the OKRs or estimates need another look; external shocks do not. Few decisions while signals stay open can mean triggers are being ignored.</div>`;
+    const freq = `<div style="font-size:12.5px;color:var(--text-muted);line-height:1.7;"><strong style="color:var(--text);">Last 12 months, recorded:</strong> ${planned} planned, ${replans} full replan(s), ${unpl.length} unplanned (${know} knowable at planning), ${rev} reversed${med!==null?'; median '+med+' day(s) from trigger to decision':''}. These are counts of recorded events, not a score for the PMO. Several unplanned rebalances with causes knowable at planning suggest the OKRs or estimates need another look; external shocks do not. Few decisions while signals stay open can mean triggers are being ignored.</div>`;
     const dr = UI.rbDraft || {};
     const sel = (id, obj, cur) => `<select id="${id}">${Object.keys(obj).map(k=>`<option value="${k}" ${cur===k?'selected':''}>${escHtml(obj[k])}</option>`).join('')}</select>`;
     const sigChecks = st.live.length ? st.live.map(s=>`<label style="display:block;font-size:12px;font-weight:400;margin:2px 0;"><input type="checkbox" class="rbSig" value="${escHtml(s.key)}" ${(dr.sigs||[]).indexOf(s.key)>=0?'checked':''}> ${escHtml(s.entity)}: ${RB_TRIGGERS[s.type].toLowerCase()}</label>`).join('') : '<div style="font-size:12px;color:var(--text-faint);">No open signals. You can still record a rebalance caused by an external event.</div>';
     const execs = STATE.programs.filter(p=>p.phase==='Execution').map(p=>`<label style="display:block;font-size:12px;font-weight:400;margin:2px 0;"><input type="checkbox" class="rbStop" value="${p.id}" ${(dr.stopped||[]).indexOf(p.id)>=0?'checked':''}> ${escHtml(p.name)}</label>`).join('') || '<div style="font-size:12px;color:var(--text-faint);">No program is in execution.</div>';
     const ins = STATE.programs.filter(p=>p.phase!=='Closed' && p.phase!=='Execution').map(p=>({id:p.id, name:p.name})).concat((STATE.intake||[]).filter(i=>i.status==='pending').map(i=>({id:i.id, name:i.name+' (request)'})))
       .map(x=>`<label style="display:block;font-size:12px;font-weight:400;margin:2px 0;"><input type="checkbox" class="rbIn" value="${x.id}" ${(dr.started||[]).indexOf(x.id)>=0?'checked':''}> ${escHtml(x.name)}</label>`).join('') || '<div style="font-size:12px;color:var(--text-faint);">Nothing waiting to start.</div>';
-    const hist = R.events.length ? R.events.slice().reverse().map(e=>`<tr><td style="font-size:12px;white-space:nowrap;">${e.date}</td><td style="font-size:12px;">${e.kind}</td><td style="font-size:12px;">${escHtml(RB_TRIGGERS[e.trigger]||e.trigger)}<div style="font-size:11px;color:var(--text-faint);">${escHtml(RB_CAUSES[e.cause]||'')}; ${e.days} day(s) to decide</div></td><td style="font-size:12.5px;">${escHtml(e.decision)}<div style="font-size:11px;color:var(--text-faint);">${e.stoppedNames.length?'In-flight stopped or paused: '+escHtml(e.stoppedNames.join(', ')):'No in-flight program stopped'}${(e.startedNames||[]).length?'; brought in: '+escHtml(e.startedNames.join(', ')):''}${(e.affectedTpms||[]).length?'; TPMs affected: '+escHtml(e.affectedTpms.join(', ')):''}; ${e.overCapAfter} TPM(s) over cap that month. Approver: ${escHtml(e.approver)}</div></td><td style="font-size:12px;">${e.reversed ? '<span style="color:var(--amber);">Reversed '+e.reversed.date+'</span><div style="font-size:11px;color:var(--text-faint);">'+escHtml(e.reversed.by+': '+e.reversed.reason)+'</div>' : (UI.rbRev===e.id ? `<input id="rbRevBy" placeholder="Your name" style="margin-bottom:4px;"><input id="rbRevReason" placeholder="Why reversed" style="margin-bottom:4px;"><button class="btn small" data-action="rb-rev-save">Save</button>` : `<span class="pillbtn" data-action="rb-rev-open" data-id="${e.id}">Mark reversed\u2026</span>`)}</td></tr>`).join('') : '';
+    const rpDr = UI.rpDraft || {};
+    const roleBox = (rp, role) => { const a = rp.approvals[role]; return `<div style="border:1px solid var(--border);border-radius:8px;padding:8px 10px;"><div style="font-size:11.5px;color:var(--text-faint);margin-bottom:4px;">${RP_ROLES[role]}</div>${a ? `<div style="font-size:12.5px;"><span style="color:${a.decision==='approved'?'var(--green)':'var(--red)'};font-weight:600;">${a.decision==='approved'?'Approved':'Declined'}</span> by ${escHtml(a.by)} on ${a.date}${a.note?'<div style="color:var(--text-muted);">'+escHtml(a.note)+'</div>':''}</div>` : (rp.status==='pending' ? `<input id="rpName_${rp.id}_${role}" placeholder="Name and role" style="margin-bottom:4px;"><input id="rpNote_${rp.id}_${role}" placeholder="Note (required to decline)" style="margin-bottom:6px;"><button class="btn small" data-action="rp-approve" data-id="${rp.id}" data-role="${role}">Approve</button> <span class="pillbtn" data-action="rp-decline" data-id="${rp.id}" data-role="${role}">Decline</span>` : '<div style="font-size:12px;color:var(--text-faint);">Not needed.</div>')}</div>`; };
+    const rpList = (R.replans||[]).slice().reverse().map(rp=>`<div style="border-top:1px solid var(--border);padding:10px 0;"><div style="font-size:12.5px;"><span class="tag" style="color:${rp.status==='approved'?'var(--green)':(rp.status==='declined'?'var(--red)':'var(--amber)')};border-color:currentColor;">${rp.status==='pending'?'AWAITING BOTH APPROVALS':rp.status.toUpperCase()}</span> <strong>${escHtml(rp.businessLine)}</strong>, ${rp.quarter} <span style="color:var(--text-faint);">requested ${rp.date} by ${escHtml(rp.requestedBy)}</span></div><div style="font-size:12px;color:var(--text-muted);margin:3px 0 8px;">${escHtml(rp.why)}</div><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px;">${roleBox(rp,'product')}${roleBox(rp,'engineering')}</div>${rp.status==='approved'?'<div style="font-size:11.5px;color:var(--text-faint);margin-top:6px;">Both approved. The rebalance counter has restarted. Re-baseline the quarter in step 4 below; the old baseline stays in the history. This tool records the decision; it does not pause any program.</div>':''}</div>`).join('');
+    const replanBox = `<details style="margin-top:10px;" ${(UI.rpDraft||UI.rpError||(R.replans||[]).some(x=>x.status==='pending'))?'open':''}><summary style="cursor:pointer;font-size:12.5px;color:var(--text-muted);">Full replan: stop, replan the quarter, restart</summary>
+          <div style="font-size:12px;color:var(--text-faint);margin:8px 0;">A full replan needs two approvals from two different people: a product leader (the CPO, or the top product leader for the business line) and an engineering leader (the top engineering leader for the business line). Names are self-declared in this prototype; there is no login to prove who approved.</div>
+          ${UI.rpError ? `<div style="border:1px solid var(--red);background:rgba(225,90,90,0.07);border-radius:8px;padding:8px 12px;margin-bottom:8px;font-size:12.5px;">${escHtml(UI.rpError)}</div>` : ''}
+          <div class="grid2"><div><label>Business line</label><input id="rpBl" value="${escHtml(rpDr.bl||'')}" placeholder="e.g. Consumer"></div><div><label>Requested by (name / role)</label><input id="rpBy" value="${escHtml(rpDr.by||'')}"></div></div>
+          <div class="grid2"><div><label>Cause</label>${sel('rpCause', RB_CAUSES, rpDr.cause||'knowable')}</div><div></div></div>
+          <label>Why a rebalance is no longer enough</label><textarea id="rpWhy">${escHtml(rpDr.why||'')}</textarea>
+          <button class="btn small" data-action="rp-request">Request full replan</button>
+          ${rpList}
+        </details>`;
+    const hist = R.events.length ? R.events.slice().reverse().map(e=>`<tr><td style="font-size:12px;white-space:nowrap;">${e.date}</td><td style="font-size:12px;">${e.kind}</td><td style="font-size:12px;">${escHtml(e.kind==='replan' ? 'Full replan' : (RB_TRIGGERS[e.trigger]||e.trigger))}<div style="font-size:11px;color:var(--text-faint);">${escHtml(RB_CAUSES[e.cause]||'')}; ${e.days} day(s) to decide</div></td><td style="font-size:12.5px;">${escHtml(e.decision)}<div style="font-size:11px;color:var(--text-faint);">${e.stoppedNames.length?'In-flight stopped or paused: '+escHtml(e.stoppedNames.join(', ')):'No in-flight program stopped'}${(e.startedNames||[]).length?'; brought in: '+escHtml(e.startedNames.join(', ')):''}${(e.affectedTpms||[]).length?'; TPMs affected: '+escHtml(e.affectedTpms.join(', ')):''}; ${e.overCapAfter} TPM(s) over cap that month. Approver: ${escHtml(e.approver)}</div></td><td style="font-size:12px;">${e.reversed ? '<span style="color:var(--amber);">Reversed '+e.reversed.date+'</span><div style="font-size:11px;color:var(--text-faint);">'+escHtml(e.reversed.by+': '+e.reversed.reason)+'</div>' : (UI.rbRev===e.id ? `<input id="rbRevBy" placeholder="Your name" style="margin-bottom:4px;"><input id="rbRevReason" placeholder="Why reversed" style="margin-bottom:4px;"><button class="btn small" data-action="rb-rev-save">Save</button>` : `<span class="pillbtn" data-action="rb-rev-open" data-id="${e.id}">Mark reversed\u2026</span>`)}</td></tr>`).join('') : '';
     return `
       <div class="card" style="border-color:${col};">
         <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:8px;">
@@ -2977,6 +3022,7 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
       <div class="card">
         <div style="font-family:var(--disp);font-weight:600;font-size:14px;margin-bottom:6px;">Rebalance record</div>
         ${freq}
+        ${replanBox}
         <details style="margin-top:10px;" ${UI.dcDraft?'open':''}><summary style="cursor:pointer;font-size:12.5px;color:var(--text-muted);">Declare mandatory work or a strategic shift</summary>
           <div style="font-size:12px;color:var(--text-faint);margin:8px 0;">For things the meter cannot see: a regulatory deadline, a security incident, an end-of-life platform, or a disruption like a new technology. A named owner declares it, and the meter shows Rebalance required until it is resolved.</div>
           <div class="grid2"><div><label>Kind</label>${sel('dcKind',{mandatory:'Mandatory work', strategic:'Strategic shift'}, dd.kind||'mandatory')}</div><div><label>Deadline (optional)</label><input id="dcDeadline" type="date" value="${dd.deadline||''}"></div></div>
@@ -4267,6 +4313,9 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
     else if(action==='benefit-add'){ const p = getProgram(UI.programId); if(p) addBenefitMeasurement(p); }
     else if(action==='quarter-commit'){ commitQuarter(); }
     else if(action==='rb-declare'){ rbDeclare(); }
+    else if(action==='rp-request'){ rbReplanRequest(); }
+    else if(action==='rp-approve'){ rbReplanDecide(el.dataset.id, el.dataset.role, 'approved'); }
+    else if(action==='rp-decline'){ rbReplanDecide(el.dataset.id, el.dataset.role, 'declined'); }
     else if(action==='dc-res-open'){ UI.dcRes = el.dataset.id; UI.dcError = null; render(); }
     else if(action==='dc-res-save'){ rbResolve(); }
     else if(action==='rb-ack-open'){ UI.rbAck = el.dataset.key; UI.rbError = null; render(); }
