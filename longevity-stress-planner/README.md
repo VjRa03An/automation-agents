@@ -22,7 +22,7 @@ Each page also links to the other at the top.
 
 Both pages open with a made-up example so you can explore first. Then press **Start blank** and enter your own numbers in the amber fields; nothing you type leaves your browser.
 
-**Scale** (if you're still saving):
+**Scale** (if you're still saving): first-time visitors see a short **First time here?** walkthrough at the top of the page (reopen it anytime with **How it works**).
 1. Enter your salary, savings, and spending now and in retirement. Read the headline: your earliest retirement age and the savings it takes.
 2. Add a **monthly investing (SIP)** amount and see how many years sooner you could retire.
 3. Pick a **term life** policy, or click a price in the grid, and see how many years of family spending it covers.
