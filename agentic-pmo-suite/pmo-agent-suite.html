@@ -1715,6 +1715,155 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
       </div>`;
   }
 
+  // ---------------- Integrations (MOCK-UP) ----------------
+  // Shows what a Jira and Confluence hand-off would create from a program's data, and simulates the sync.
+  // Nothing here contacts Atlassian: no network call is made and no data leaves the page. The structures and
+  // payloads are built by plain rules from the program; field names follow the Jira Cloud REST v3 shape but are
+  // illustrative and have not been tested against a live instance.
+  function integHash(s){ let h = 5381; s = String(s||''); for(let i=0;i<s.length;i++){ h = ((h*33) ^ s.charCodeAt(i)) >>> 0; } return h.toString(16); }
+  function jiraKey(p){
+    const base = (String(p.name||'PRG').replace(/\([^)]*\)/g,' ').match(/[A-Za-z0-9]+/g)||['P']).slice(0,3).map(w=>w[0]).join('').toUpperCase() || 'PRG';
+    const taken = {};
+    STATE.programs.forEach(q=>{ if(q.id===p.id) return; const b = (String(q.name||'PRG').replace(/\([^)]*\)/g,' ').match(/[A-Za-z0-9]+/g)||['P']).slice(0,3).map(w=>w[0]).join('').toUpperCase(); taken[b] = (taken[b]||0)+1; });
+    return taken[base] ? base+'2' : base;
+  }
+  function jiraPlan(p){
+    const key = jiraKey(p);
+    const rg = computeRigor(p);
+    const lead = ((p.tpmAllocations||[]).slice().sort((a,b)=>(Number(b.pct)||0)-(Number(a.pct)||0))[0]||{});
+    const leadName = lead.tpmId && getTpm(lead.tpmId) ? getTpm(lead.tpmId).name : 'Unassigned';
+    const components = (p.teams||[]).slice();
+    const labels = ['pmo-suite', String(p.initiativeType||'Product').toLowerCase(), 'rigor-'+String(rg.level||'').toLowerCase()];
+    if(p.okrTied==='yes' && p.okrName) labels.push('okr-tied');
+    const reqs = String(p.requirements||'').split('\n').map(s=>s.replace(/^\s*[-*\u2022]+\s*/,'').trim()).filter(Boolean).slice(0,8);
+    const desc = [p.objective, p.successCriteria ? 'Success criteria: '+p.successCriteria : ''].filter(Boolean).join('\n\n');
+    const issues = [];
+    (reqs.length ? reqs : ['Delivery']).forEach(r=>issues.push({type:'Epic', summary:r, fields:{project:{key}, issuetype:{name:'Epic'}, summary:r, description:desc, labels, components:components.map(c=>({name:c})), assignee:{displayName:leadName}}}));
+    GATES.forEach(g=>{
+      const done = (p.gateLog||[]).some(e=>e.gateId===g.id && (e.decision==='approved' || e.decision==='exception'));
+      issues.push({type:'Task', summary:'Gate: '+g.name, done, fields:{project:{key}, issuetype:{name:'Task'}, summary:'Gate: '+g.name, description:g.from+' to '+g.to+'. Decision recorded in the PMO Suite by a named approver.', labels:labels.concat(['stage-gate']), assignee:{displayName:leadName}}});
+    });
+    const version = {name:(p.name||'Program')+' launch', releaseDate:p.endDate||''};
+    const payload = {project:{key, name:p.name, projectTypeKey:'software', lead:leadName}, components:components.map(c=>({name:c})), versions:[version], issues:issues.map(i=>({fields:i.fields}))};
+    return {key, leadName, components, labels, version, issues, payload, epics:issues.filter(i=>i.type==='Epic').length, tasks:issues.filter(i=>i.type==='Task').length};
+  }
+  function simulateJira(p){
+    const plan = jiraPlan(p);
+    p.integrations = p.integrations || {};
+    const prev = (p.integrations.jira||{}).issues || [];
+    const byName = {}; prev.forEach(x=>{ byName[x.type+'|'+x.summary] = x; });
+    let next = prev.reduce((m,x)=>Math.max(m, Number(String(x.key).split('-')[1])||0), 0);
+    const kept = [], created = [];
+    plan.issues.forEach(i=>{
+      const old = byName[i.type+'|'+i.summary];
+      if(old){ kept.push(old); delete byName[i.type+'|'+i.summary]; }
+      else { next++; const rec = {key:plan.key+'-'+next, type:i.type, summary:i.summary}; created.push(rec); kept.push(rec); }
+    });
+    const orphaned = Object.keys(byName).map(k=>byName[k]);
+    const by = ((STATE.actor||'').trim()) || 'unspecified';
+    p.integrations.jira = {at:todayStr(), by, project:plan.key, issues:kept.concat(orphaned.map(o=>Object.assign({}, o, {orphaned:true}))), simulated:true};
+    UI.integResult = {tool:'jira', lines:[
+      prev.length ? 'Project '+plan.key+' already existed (simulated), so this was an update.' : 'Would create project '+plan.key+' with '+plan.components.length+' component(s) and 1 version.',
+      created.length+' issue(s) would be created, '+(kept.length-created.length)+' already exist and are left alone'+(orphaned.length ? ', and '+orphaned.length+' no longer match the program and would be flagged for review, not deleted.' : '.')
+    ]};
+    audit({type:'integration', entityId:p.id, entity:p.name, action:'Jira sync (SIMULATED, nothing sent)', before:prev.length+' issues', after:kept.length+' issues ('+created.length+' new)', reason:'Mock-up only; no Jira connection'});
+    saveState(); render();
+  }
+  function confluencePages(p){
+    const rg = computeRigor(p);
+    const lead = (p.tpmAllocations||[]).map(a=>{ const t = getTpm(a.tpmId); return (t?t.name:'TPM')+' ('+a.pct+'%)'; }).join(', ') || 'Unassigned';
+    const lines = ['# '+p.name, '', '**Sponsor:** '+(p.sponsor||'TBD')+'  ', '**Phase:** '+p.phase+' | **RAG:** '+String(p.status||'').toUpperCase()+'  ', '**Dates:** '+(p.startDate||'TBD')+' to '+(p.endDate||'TBD')+' | **Budget:** '+(p.budget||'TBD')+'  ', '**TPM(s):** '+lead+'  ', '**Rigor level:** '+rg.level+'  ', '**OKR:** '+((p.okrTied==='yes' && p.okrName) ? p.okrName : 'Not tied'), ''];
+    if(p.objective) lines.push('## Objective', p.objective, '');
+    if(p.valueProp) lines.push('## Value', p.valueProp, '');
+    if(p.successCriteria) lines.push('## Success criteria', p.successCriteria, '');
+    if(p.scopeIn || p.scopeOut) lines.push('## Scope', '**In:** '+(p.scopeIn||'TBD'), '', '**Out:** '+(p.scopeOut||'TBD'), '');
+    lines.push('_Page built by the PMO Suite from the program record. Edit the program there, not here._');
+    const pages = [{title:'Overview', body:lines.join('\n'), source:'program record'}];
+    ARTIFACT_TYPES.forEach(t=>{
+      const txt = (p.artifacts||{})[t.key];
+      if(txt && txt.charAt(0)!=='_') pages.push({title:t.label, body:txt, source:t.agent});
+    });
+    return pages;
+  }
+  function simulateConfluence(p){
+    const pages = confluencePages(p);
+    p.integrations = p.integrations || {};
+    const conf = p.integrations.confluence || {pages:{}};
+    const by = ((STATE.actor||'').trim()) || 'unspecified';
+    const out = {created:0, updated:0, unchanged:0};
+    pages.forEach(pg=>{
+      const hsh = integHash(pg.body), rec = conf.pages[pg.title];
+      if(!rec){ conf.pages[pg.title] = {version:1, hash:hsh, at:todayStr(), by}; out.created++; }
+      else if(rec.hash!==hsh){ conf.pages[pg.title] = {version:rec.version+1, hash:hsh, at:todayStr(), by}; out.updated++; }
+      else out.unchanged++;
+    });
+    conf.at = todayStr(); conf.by = by; conf.simulated = true;
+    p.integrations.confluence = conf;
+    UI.integResult = {tool:'confluence', lines:['Would publish under space PMO, parent page "Program: '+p.name+'": '+out.created+' page(s) created, '+out.updated+' updated, '+out.unchanged+' unchanged (simulated).']};
+    audit({type:'integration', entityId:p.id, entity:p.name, action:'Confluence publish (SIMULATED, nothing sent)', before:'', after:out.created+' created, '+out.updated+' updated, '+out.unchanged+' unchanged', reason:'Mock-up only; no Confluence connection'});
+    saveState(); render();
+  }
+  function renderIntegrations(p){
+    const plan = jiraPlan(p);
+    const jr = (p.integrations||{}).jira, cf = (p.integrations||{}).confluence;
+    const pages = confluencePages(p);
+    const result = tool => (UI.integResult && UI.integResult.tool===tool) ? `<div style="border:1px solid var(--green);background:rgba(63,192,138,0.07);border-radius:8px;padding:8px 12px;margin:10px 0;font-size:12.5px;"><strong style="color:var(--green);">Simulated result.</strong> ${UI.integResult.lines.map(l=>escHtml(l)).join('<br>')}</div>` : '';
+    const issueRows = plan.issues.map(i=>{
+      const rec = jr && jr.issues.find(x=>x.type===i.type && x.summary===i.summary);
+      return `<tr><td style="font-family:var(--mono);font-size:11.5px;white-space:nowrap;">${rec ? escHtml(rec.key) : '<span style="color:var(--text-faint);">not created</span>'}</td><td><span class="tag">${i.type}</span></td><td style="font-size:12.5px;">${escHtml(i.summary)}${i.done?' <span class="tag" style="color:var(--green);border-color:var(--green);">gate passed</span>':''}</td></tr>`;
+    }).join('');
+    const orphan = jr ? jr.issues.filter(x=>x.orphaned) : [];
+    const pageRows = pages.map(pg=>{
+      const rec = cf && cf.pages[pg.title];
+      const st = !rec ? {t:'not published', c:'var(--text-faint)'} : (rec.hash!==integHash(pg.body) ? {t:'changed since v'+rec.version, c:'var(--amber)'} : {t:'published v'+rec.version, c:'var(--green)'});
+      return `<tr><td style="padding-left:${pg.title==='Overview'?10:28}px;">${pg.title==='Overview'?'':'\u2514 '}${escHtml(pg.title)}</td><td style="font-size:11.5px;color:var(--text-faint);">${escHtml(pg.source)}</td><td><span class="tag" style="color:${st.c};border-color:${st.c};">${st.t}</span></td></tr>`;
+    }).join('');
+    const missing = ARTIFACT_TYPES.filter(t=>!pages.find(pg=>pg.title===t.label)).map(t=>t.label);
+    return `
+      <div style="border:2px dashed var(--amber);background:rgba(232,169,61,0.07);border-radius:10px;padding:12px 16px;margin-bottom:16px;">
+        <div style="font-family:var(--mono);font-size:11px;color:var(--amber);letter-spacing:0.04em;margin-bottom:4px;">MOCK-UP \u2014 NOT CONNECTED TO JIRA OR CONFLUENCE</div>
+        <div style="font-size:12.5px;line-height:1.6;">This shows what a hand-off would create from this program, and simulates the sync so you can see how updates would behave. No network call is made and no data leaves this page. A real integration needs the backend and login on the Path to Product plan.</div>
+      </div>
+      <div class="card">
+        <h3 style="margin:0 0 4px;font-family:var(--disp);font-size:15px;">Jira: project and issues</h3>
+        <div style="font-size:12px;color:var(--text-faint);margin-bottom:10px;">Built by rules from the program record. Project key <strong style="color:var(--text);font-family:var(--mono);">${plan.key}</strong>, lead ${escHtml(plan.leadName)}, ${plan.epics} epic(s) from the requirements, ${plan.tasks} stage-gate tasks, components ${escHtml(plan.components.join(', ')||'none')}, version "${escHtml(plan.version.name)}"${plan.version.releaseDate?' ('+escHtml(plan.version.releaseDate)+')':''}, labels ${escHtml(plan.labels.join(', '))}.</div>
+        <table>
+          <thead><tr><th>Key</th><th>Type</th><th>Summary</th></tr></thead>
+          <tbody>${issueRows}</tbody>
+        </table>
+        ${orphan.length ? `<div style="font-size:12px;color:var(--amber);margin-top:8px;">${orphan.length} issue(s) no longer match this program and would be flagged for review, not deleted: ${escHtml(orphan.map(o=>o.key).join(', '))}.</div>` : ''}
+        ${result('jira')}
+        <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:12px;">
+          <button class="btn small" data-action="sim-jira">${jr ? 'Simulate update in Jira' : 'Simulate create in Jira'}</button>
+          <span style="font-size:11.5px;color:var(--text-faint);">${jr ? 'Last simulated '+jr.at+' by '+escHtml(jr.by)+'. Re-running shows how changes to the program would flow through.' : 'Not simulated yet.'}</span>
+        </div>
+        <details style="margin-top:12px;"><summary style="cursor:pointer;font-size:12.5px;color:var(--accent);">Show the request payload this would send</summary>
+          <pre style="background:var(--surface-2);border:1px solid var(--border);border-radius:8px;padding:10px;font-size:11px;overflow:auto;max-height:320px;margin-top:8px;">${escHtml(JSON.stringify(plan.payload, null, 2))}</pre>
+          <div style="font-size:11px;color:var(--text-faint);">Field names follow the Jira Cloud REST v3 shape. Illustrative only: not validated against a live Jira instance.</div>
+        </details>
+      </div>
+      <div class="card">
+        <h3 style="margin:0 0 4px;font-family:var(--disp);font-size:15px;">Confluence: page tree</h3>
+        <div style="font-size:12px;color:var(--text-faint);margin-bottom:10px;">Space <strong style="font-family:var(--mono);color:var(--text);">PMO</strong>, parent page "Program: ${escHtml(p.name)}". The Overview page is built from the program record; each generated artifact becomes a child page. A page shows "changed" when its content differs from what was last published.</div>
+        <table>
+          <thead><tr><th>Page</th><th>Source</th><th>Status</th></tr></thead>
+          <tbody>${pageRows}</tbody>
+        </table>
+        ${missing.length ? `<div style="font-size:12px;color:var(--text-faint);margin-top:8px;">Not generated yet, so no page: ${escHtml(missing.join(', '))}.</div>` : ''}
+        ${result('confluence')}
+        <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:12px;">
+          <button class="btn small" data-action="sim-confluence">${cf ? 'Simulate re-publish to Confluence' : 'Simulate publish to Confluence'}</button>
+          <span style="font-size:11.5px;color:var(--text-faint);">${cf ? 'Last simulated '+cf.at+' by '+escHtml(cf.by)+'.' : 'Not simulated yet.'}</span>
+        </div>
+        <details style="margin-top:12px;"><summary style="cursor:pointer;font-size:12.5px;color:var(--accent);">Preview the Overview page</summary>
+          <div class="artifact-body" style="margin-top:8px;">${window.marked ? marked.parse(pages[0].body) : escHtml(pages[0].body)}</div>
+        </details>
+      </div>
+      <div class="card" style="font-size:12px;color:var(--text-faint);line-height:1.6;">
+        What a real integration would add: two-way sync (Jira status and Tempo hours flowing back into progress and financials), login with each person's own Atlassian permissions, retries and error handling, and an audit trail on the Atlassian side. Simulated runs are recorded in the Audit Log and marked as simulated.
+      </div>`;
+  }
+
   // ---------------- Audit trail ----------------
   // Append-only (no edit or delete in the UI) record of who changed what, when, and why.
   // "Who" is the self-declared "Acting as" name: the app has no login. The log lives in the same
@@ -1768,7 +1917,7 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
     const f = UI.auditFilter || {type:'', q:''};
     const q = (f.q||'').toLowerCase();
     const rows = log.filter(e=>(!f.type || e.type===f.type) && (!q || (e.entity+' '+e.action+' '+e.actor+' '+e.before+' '+e.after+' '+e.reason).toLowerCase().indexOf(q)>=0));
-    const types = ['program','intake','tpm','gate','change','planning','benefits','finance','agent'];
+    const types = ['program','intake','tpm','gate','change','planning','benefits','integration','finance','agent'];
     const fmt = ts => { const d = new Date(ts); const p2 = n=>String(n).padStart(2,'0'); return d.getFullYear()+'-'+p2(d.getMonth()+1)+'-'+p2(d.getDate())+' '+p2(d.getHours())+':'+p2(d.getMinutes()); };
     const body = rows.slice(0,200).map(e=>`
       <tr>
@@ -2914,7 +3063,7 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
     {fn:'Governance & Stage-Gates', owns:'Enforces formal go/no-go decisions at defined checkpoints, with documented exit criteria.', status:'Partial', proto:'Four phase gates with exit criteria (some checked from real program data, some attested by a human), a required approver and rationale, exceptions and holds, and a decision log; an agent drafts an advisory readiness memo. No role-based permissions, notifications, or configurable gate templates yet.'},
     {fn:'Change Control', owns:'Manages and documents changes to scope, schedule, or budget baselines.', status:'Partial', proto:"Schedule, budget, TPM-allocation and scope changes are requested against a program, checked against capacity and financials, and approved, returned or rejected by a named person. Each program keeps a full change log with discussion notes, resubmissions and decisions, alongside its other recorded edits. No baseline versioning or notifications yet, and scope changes are recorded rather than applied to the charter or plan."},
     {fn:'Audit & Compliance', owns:'Maintains a defensible record of who decided what, and when.', status:'Partial', proto:'Audit log of who, when, what changed (before and after) and why, for score overrides, program edits, intake decisions, allocations, financial entries, gate decisions and agent runs; filterable, with CSV download. "Who" is self-declared (no login) and the log is not tamper-proof; no retention policy or external audit export.'},
-    {fn:'Tooling & System Integration', owns:'Connects PfMO views to systems of record (ticketing, HRIS, financials) so data isn\u2019t re-entered by hand.', status:'Not Yet', proto:'Fully standalone \u2014 all data is seeded/manual; no real integrations.'},
+    {fn:'Tooling & System Integration', owns:'Connects PfMO views to systems of record (ticketing, HRIS, financials) so data isn\u2019t re-entered by hand.', status:'Not Yet', proto:'Not connected to anything. Each program has a labeled Integrations (mock) tab that previews the Jira project and issues and the Confluence pages a hand-off would create, and simulates the sync; no network call is made and no data leaves the page. All real data is still seeded or typed in.'},
   ];
   const STATUS_COLOR = {Built:'var(--green)', Partial:'var(--amber)', 'Not Yet':'var(--text-faint)'};
 
@@ -2970,7 +3119,7 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
   const PRODUCT_GAPS = [
     {n:1, gap:'Backend and login', need:'API proxy so \u201cGenerate with AI\u201d works for everyone; roles (requester, TPM, PMO lead, executive); single sign-on.', phase:'Phase 1'},
     {n:2, gap:'Shared database', need:'Multi-user data with history and backups. Today all data is stored in the browser.', phase:'Phase 1'},
-    {n:3, gap:'Integrations', need:'Approved program creates its Jira structure; Tempo hours feed actuals and capitalization; documents publish to Confluence or Glean; Slack or Teams notifications.', phase:'Phase 2'},
+    {n:3, gap:'Integrations', need:'Approved program creates its Jira structure; Tempo hours feed actuals and capitalization; documents publish to Confluence or Glean; Slack or Teams notifications. Jira and Confluence mock-ups exist; nothing is connected.', phase:'Phase 2'},
     {n:4, gap:'Admin settings', need:'OKRs, scoring weights, rigor thresholds, the 80% capacity guardrail and the TPM roster are written into the code today. Needs a first-time setup wizard and role-based starting views.', phase:'Phase 1'},
     {n:5, gap:'Running a quarter', need:'A logged executive override, recorded cut-line decisions and bi-weekly business review views (2\u00d72; launched, upcoming, delayed). The cut-line what-if (Priority Ranking) and mid-quarter change requests (Change Control) are partly built.', phase:'Phase 3'},
     {n:6, gap:'AI governance', need:'Versioned prompts, output checks, data rules for what may go to a model, and cost limits.', phase:'Phases 0\u20131'},
@@ -3036,7 +3185,7 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
   function renderProgramDetail(){
     const p = getProgram(UI.programId);
     if(!p){ UI.view='programs'; return renderProgramsList(); }
-    const tabs = [{key:'overview', label:'Overview'}, {key:'priority', label:'Priority'}, {key:'gates', label:'Stage Gates'}, {key:'change', label:'Change Control'+(pendingChanges(p)?' ('+pendingChanges(p)+')':'')}, {key:'financials', label:'Financials'}, {key:'benefits', label:'Benefits'}, ...ARTIFACT_TYPES];
+    const tabs = [{key:'overview', label:'Overview'}, {key:'priority', label:'Priority'}, {key:'gates', label:'Stage Gates'}, {key:'change', label:'Change Control'+(pendingChanges(p)?' ('+pendingChanges(p)+')':'')}, {key:'financials', label:'Financials'}, {key:'benefits', label:'Benefits'}, {key:'integrations', label:'Integrations (mock)'}, ...ARTIFACT_TYPES];
     const tabsHtml = tabs.map(t=>`<div class="tab ${UI.tab===t.key?'active':''}" data-action="set-tab" data-key="${t.key}">${t.label}</div>`).join('');
 
     let body = '';
@@ -3095,6 +3244,8 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
       body = renderFinancials(p);
     } else if(UI.tab==='benefits'){
       body = renderBenefits(p);
+    } else if(UI.tab==='integrations'){
+      body = renderIntegrations(p);
     } else if(UI.tab==='gates'){
       body = renderGates(p);
     } else if(UI.tab==='change'){
@@ -3614,7 +3765,7 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
     else if(action==='toggle-dictation'){ toggleDictation(); }
     else if(action==='parse-transcript'){ parseTranscriptAndFill(); }
     else if(action==='open-program'){ UI.view='programDetail'; UI.programId=el.dataset.id; UI.tab=el.dataset.tab||'overview'; UI.gateError=null; UI.gateDraft={approver:'',rationale:''}; render(); }
-    else if(action==='set-tab'){ UI.tab = el.dataset.key; UI.gateError = null; UI.changeError = null; UI.benError = null; render(); }
+    else if(action==='set-tab'){ UI.tab = el.dataset.key; UI.gateError = null; UI.changeError = null; UI.benError = null; UI.integResult = null; render(); }
     else if(action==='gate-toggle'){
       const p = getProgram(UI.programId);
       if(p){ captureGateDraft(); p.gateChecks = p.gateChecks || {}; p.gateChecks[el.dataset.gate] = p.gateChecks[el.dataset.gate] || {}; p.gateChecks[el.dataset.gate][el.dataset.key] = !p.gateChecks[el.dataset.gate][el.dataset.key]; { const gd = GATES.find(x=>x.id===el.dataset.gate); const cr = gd && gd.criteria.find(c=>c.key===el.dataset.key); audit({type:'gate', entityId:p.id, entity:p.name, action:(p.gateChecks[el.dataset.gate][el.dataset.key]?'Attested':'Un-attested')+' criterion', after:(cr?cr.label:el.dataset.key)}); } UI.gateError = null; saveState(); render(); }
@@ -3625,6 +3776,8 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
     }
     else if(action==='change-submit'){ const p = getProgram(UI.programId); if(p) submitChange(p); }
     else if(action==='change-decide'){ const p = getProgram(UI.programId); if(p) decideChange(p, el.dataset.id, el.dataset.decision); }
+    else if(action==='sim-jira'){ const p = getProgram(UI.programId); if(p) simulateJira(p); }
+    else if(action==='sim-confluence'){ const p = getProgram(UI.programId); if(p) simulateConfluence(p); }
     else if(action==='benefit-add'){ const p = getProgram(UI.programId); if(p) addBenefitMeasurement(p); }
     else if(action==='cut-set'){
       const rows = cutRows(), c = cutState(rows);
