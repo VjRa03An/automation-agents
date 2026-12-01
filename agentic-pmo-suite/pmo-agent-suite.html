@@ -2698,6 +2698,61 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
     audit({type:'planning', entityId:'', entity:'Quarter '+label, action:'Quarter '+(prior?'re-baselined':'committed')+': '+label+' v'+commit.version, before:prior?(prior.baseline.length+' funded'):'', after:commit.baseline.length+' funded, '+commit.cut.length+' not funded ('+(commit.cut.map(x=>x.name).join(', ')||'none')+')', reason:(rationale||'Approver: '+approver)+(flags.length?' (knock-on effects acknowledged)':'')});
     UI.qtrError = null; saveState(); render();
   }
+  // Quarter-end review: for each committed program, what happened against the baseline. Closed = delivered.
+  // Nothing here is a forecast. The reviewer records what was learned; it is saved against the quarter and logged.
+  function reviewRows(cm){
+    const nowIdx = monthIdx(todayStr());
+    return cm.baseline.map(b=>{
+      const p = getProgram(b.programId);
+      if(!p) return {b, p:null, outcome:'Program removed', tone:'var(--text-faint)'};
+      const bm = benefitMetrics(p), be = monthIdx(b.end), ce = monthIdx(p.endDate);
+      const slip = (be!==null && ce!==null) ? ce-be : null;
+      let outcome, tone;
+      if(p.phase==='Closed'){ outcome = 'Delivered'; tone = 'var(--green)'; }
+      else if(be!==null && nowIdx>be){ outcome = 'Past committed end, still open'; tone = 'var(--red)'; }
+      else { outcome = 'In flight'; tone = 'var(--text-muted)'; }
+      return {b, p, outcome, tone, slip, bm, bud0:parseBudgetNum(b.budget), bud1:parseBudgetNum(p.budget)};
+    });
+  }
+  function saveQuarterReview(){
+    const label = UI.qtr, q = getQuarter(label), cm = latestCommit(q);
+    const v = id => { const el = document.getElementById(id); return el ? el.value.trim() : ''; };
+    const by = v('qrBy'), learned = v('qrLearned');
+    if(!cm) return;
+    if(!by){ UI.qtrReviewError = 'Enter the reviewer\u2019s name.'; return render(); }
+    if(!learned){ UI.qtrReviewError = 'Write at least one lesson or decision before closing the review.'; return render(); }
+    const rows = reviewRows(cm);
+    const prior = q.review;
+    q.review = {date:todayStr(), by, learned, baselineVersion:cm.version,
+      delivered:rows.filter(r=>r.outcome==='Delivered').length, pastEnd:rows.filter(r=>r.outcome.indexOf('Past')===0).length, inFlight:rows.filter(r=>r.outcome==='In flight').length, total:rows.length};
+    audit({type:'planning', entityId:'', entity:'Quarter '+label, action:'Quarter review '+(prior?'updated':'recorded')+': '+label,
+      before:prior?('review of '+prior.date):'', after:q.review.delivered+' delivered, '+q.review.pastEnd+' past end, '+q.review.inFlight+' in flight of '+q.review.total, reason:learned});
+    UI.qtrReviewError = null; saveState(); render();
+  }
+  function renderQuarterReview(label, q, cm){
+    if(!cm) return `<div class="card" style="font-size:12px;color:var(--text-faint);">Step 6, the quarter-end review, opens once the quarter has a committed baseline.</div>`;
+    const rows = reviewRows(cm), rv = q.review;
+    const body = rows.map(r=>{
+      if(!r.p) return `<tr><td>${escHtml(r.b.name)}</td><td colspan="4" style="color:var(--text-faint);">Program no longer exists.</td></tr>`;
+      const bs = r.bm.overall===null ? '<span style="color:var(--text-faint);">no measurement yet</span>' : `<span style="color:${r.bm.status.c};">${r.bm.overall}% (${r.bm.status.t})</span>`;
+      const sl = r.slip===null ? '\u2014' : (r.slip>0 ? '+'+r.slip+' mo' : (r.slip<0 ? r.slip+' mo' : 'on baseline'));
+      const bd = (r.bud0>0&&r.bud1>0&&r.bud0!==r.bud1) ? fmtMoney(r.bud0)+' \u2192 '+fmtMoney(r.bud1) : 'unchanged';
+      return `<tr class="rowlink" data-action="open-program" data-id="${r.p.id}" data-tab="benefits"><td>${escHtml(r.p.name)}</td><td style="color:${r.tone};font-weight:600;font-size:12.5px;">${r.outcome}</td><td style="font-family:var(--mono);font-size:12px;">${sl}</td><td style="font-family:var(--mono);font-size:12px;">${bd}</td><td style="font-size:12.5px;">${bs}</td></tr>`;
+    }).join('');
+    const dn = rows.filter(r=>r.outcome==='Delivered').length;
+    return `
+      <div class="card">
+        <div style="font-family:var(--disp);font-weight:600;font-size:14px;margin-bottom:4px;">Step 6: Quarter-end review. Committed vs delivered</div>
+        <div style="font-size:12px;color:var(--text-faint);margin-bottom:8px;">${dn} of ${rows.length} committed program(s) delivered (closed). Benefits are the latest hand-entered measurement against what was promised at intake, so a program that closed recently may not show a benefit yet. Open a row to add measurements.</div>
+        <table><thead><tr><th>Committed program</th><th>Outcome</th><th>End date vs baseline</th><th>Budget</th><th>Benefits vs promise</th></tr></thead><tbody>${body}</tbody></table>
+        ${UI.qtrReviewError ? `<div style="border:1px solid var(--red);background:rgba(225,90,90,0.07);border-radius:8px;padding:8px 12px;margin:12px 0 0;font-size:12.5px;">${escHtml(UI.qtrReviewError)}</div>` : ''}
+        <div class="grid2" style="margin-top:12px;"><div><label>Reviewer (name / role)</label><input id="qrBy" placeholder="e.g. PMO lead" value="${escHtml(rv?rv.by:'')}"></div><div></div></div>
+        <label>What did we learn, and what changes next quarter?</label>
+        <textarea id="qrLearned" placeholder="Lessons, estimates that missed, programs to fund or stop next quarter">${escHtml(rv?rv.learned:'')}</textarea>
+        <button class="btn small" data-action="quarter-review">${rv ? 'Update review' : 'Record review'}</button>
+        ${rv ? `<div style="font-size:11.5px;color:var(--text-faint);margin-top:8px;">Last recorded ${rv.date} by ${escHtml(rv.by)} against baseline v${rv.baselineVersion}: ${rv.delivered} delivered, ${rv.pastEnd} past end, ${rv.inFlight} in flight (as of that date).</div>` : ''}
+      </div>`;
+  }
   function renderQuarterly(){
     const label = UI.qtr || quarterOf(todayStr());
     UI.qtr = label;
@@ -2761,7 +2816,7 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
         ${step(3,'Cut line', 'Fund top '+c.n+' of '+rows.length)}
         ${step(4,'Commit', cm ? 'v'+cm.version+' by '+escHtml(cm.approver) : 'Not committed')}
         ${step(5,'Run', cm ? 'Tracked against baseline' : 'Needs a commitment')}
-        ${step(6,'Review', 'Not built yet')}
+        ${step(6,'Review', q&&q.review ? 'Recorded '+q.review.date : (cm ? 'Open' : 'Needs a commitment'))}
       </div>
       <div class="card">
         <div style="font-family:var(--disp);font-weight:600;font-size:14px;margin-bottom:6px;">Steps 1 and 2: Inputs and demand</div>
@@ -2784,7 +2839,8 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
       </div>
       ${run}
       ${history ? `<div class="card"><div style="font-family:var(--disp);font-weight:600;font-size:14px;margin-bottom:8px;">Baseline history</div><table><thead><tr><th>Version</th><th>Date</th><th>Approver</th><th>Decision</th><th>Rationale</th></tr></thead><tbody>${history}</tbody></table></div>` : ''}
-      <div class="card" style="font-size:12px;color:var(--text-faint);line-height:1.6;">Step 6, the quarter-end review (committed against delivered, with benefits measured), is not built yet; the Benefits tab on each program holds the measurements it would use. Bi-weekly business review views are also still to come.</div>`;
+      ${renderQuarterReview(label, q, cm)}
+      <div class="card" style="font-size:12px;color:var(--text-faint);">Bi-weekly business review views (launched, upcoming, delayed) are still to come.</div>`;
   }
 
   function renderPriorityRanking(){
@@ -3273,7 +3329,7 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
     {n:2, gap:'Shared database', need:'Multi-user data with history and backups. Today all data is stored in the browser.', phase:'Phase 1'},
     {n:3, gap:'Integrations', need:'Approved program creates its Jira structure; Tempo hours feed actuals and capitalization; documents publish to Confluence or Glean; Slack or Teams notifications. Jira and Confluence mock-ups exist; nothing is connected.', phase:'Phase 2'},
     {n:4, gap:'Admin settings', need:'OKRs, scoring weights, rigor thresholds, the 80% capacity guardrail and the TPM roster are written into the code today. Needs a first-time setup wizard and role-based starting views.', phase:'Phase 1'},
-    {n:5, gap:'Running a quarter', need:'A logged executive override, recorded cut-line decisions and bi-weekly business review views (2\u00d72; launched, upcoming, delayed). Partly built: the cut-line what-if (Priority Ranking), a Quarterly Plan that commits a funded set as a versioned baseline and compares it with today, and change requests measured against that baseline. Still to come: the executive override and bi-weekly views.', phase:'Phase 3'},
+    {n:5, gap:'Running a quarter', need:'A logged executive override, recorded cut-line decisions and bi-weekly business review views (2\u00d72; launched, upcoming, delayed). Partly built: the cut-line what-if (Priority Ranking), a Quarterly Plan that commits a funded set as a versioned baseline, compares it with today and records a quarter-end review, and change requests measured against that baseline. Still to come: the executive override and bi-weekly views.', phase:'Phase 3'},
     {n:6, gap:'AI governance', need:'Versioned prompts, output checks, data rules for what may go to a model, and cost limits.', phase:'Phases 0\u20131'},
     {n:7, gap:'Engineering basics', need:'Split into front end and back end, automated tests, a deployment pipeline, and accessibility.', phase:'Phase 1'}
   ];
@@ -3961,6 +4017,7 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
     else if(action==='sim-confluence'){ const p = getProgram(UI.programId); if(p) simulateConfluence(p); }
     else if(action==='benefit-add'){ const p = getProgram(UI.programId); if(p) addBenefitMeasurement(p); }
     else if(action==='quarter-commit'){ commitQuarter(); }
+    else if(action==='quarter-review'){ saveQuarterReview(); }
     else if(action==='cut-set'){
       const rows = cutRows(), c = cutState(rows);
       const mode = el.dataset.mode;
@@ -4051,7 +4108,7 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
     if(t.id==='actorInput'){ STATE.actor = t.value.trim(); saveState(); }
     else if(t.id==='auditType'){ UI.auditFilter.type = t.value; render(); }
     else if(t.id==='auditQuery'){ UI.auditFilter.q = t.value; render(); }
-    else if(t.id==='qtrSel'){ UI.qtr = t.value; UI.qtrError = null; render(); }
+    else if(t.id==='qtrSel'){ UI.qtr = t.value; UI.qtrError = null; UI.qtrReviewError = null; render(); }
     else if(t.id==='cutN'){ const c = cutState(cutRows()); c.n = Number(t.value)||0; render(); }
     else if(t.id==='cutCeiling'){ const c = cutState(cutRows()); c.ceiling = t.value; }
     else if(t.id==='capNeed'){ UI.capNeed = Math.max(0, Math.min(100, Number(t.value)||0)); render(); }
