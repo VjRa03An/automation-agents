@@ -136,6 +136,24 @@ details.sec[open] > summary::after { content: "–"; }
 .lgrid button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
 .lgrid small { display: block; color: var(--ink-3); font-family: var(--f-body); font-size: 11px; }
 
+/* First-time walkthrough */
+.tour { background: var(--panel); border: 1px solid var(--line); border-left: 4px solid var(--accent); border-radius: 10px; padding: 16px 18px; margin-bottom: 16px; }
+.tour-h { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+.tour-h h2 { font-size: 19px; font-weight: 600; }
+.tour-h p { margin: 2px 0 0; color: var(--ink-2); max-width: 70ch; }
+.tour ol { list-style: none; margin: 14px 0 0; padding: 0; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; counter-reset: step; }
+.tour li { counter-increment: step; background: var(--sunk); border-radius: 8px; padding: 10px 12px; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.tour li::before { content: counter(step); font-family: var(--f-mono); font-size: 12px; font-weight: 500; color: var(--accent-ink); background: var(--accent); width: 22px; height: 22px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; }
+.tour li b { font-family: var(--f-display); font-size: 14px; }
+.tour li span { font-size: 13px; color: var(--ink-2); }
+.tour .amb { display: inline-block; width: 14px; height: 10px; border-radius: 2px; background: var(--mine-bg); border: 1px solid var(--mine-line); vertical-align: -1px; }
+.tour .jump { border: 0; background: none; padding: 0; color: var(--accent); cursor: pointer; font: inherit; font-size: 13px; text-decoration: underline; text-underline-offset: 2px; text-align: left; }
+.tour-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 14px; }
+.tour-actions .note { margin-left: 4px; }
+@media (max-width: 960px) { .tour ol { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 520px) { .tour ol { grid-template-columns: minmax(0, 1fr); } }
+@media (prefers-reduced-motion: no-preference) { .flash { animation: flash 1.6s ease; } @keyframes flash { 0%, 40% { box-shadow: 0 0 0 3px var(--accent); } 100% { box-shadow: 0 0 0 0 transparent; } } }
+
 /* Results */
 .results { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
 .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px; min-width: 0; }
@@ -205,11 +223,39 @@ tr.short td:first-child { background: var(--bad-soft); }
     <div class="toolbar">
       <button class="btn primary" id="btnSavePlan" type="button" title="Download your inputs as a .json file">Save my plan</button>
       <button class="btn" id="btnSaveCopy" type="button" title="Download this planner as one HTML file with your numbers built in">Save a personal copy</button>
+      <button class="btn" id="btnTour" type="button" aria-controls="tour">How it works</button>
       <button class="btn" id="btnReset" type="button">Reset to example</button>
       <button class="btn" id="btnBlank" type="button">Start blank</button>
       <a class="btn ghost" href="#scenarios">Scenarios ↓</a>
     </div>
   </header>
+
+  <section class="tour" id="tour" aria-labelledby="tourTitle">
+    <div class="tour-h">
+      <div>
+        <h2 id="tourTitle">First time here?</h2>
+        <p>Glide checks whether your savings last as long as you do, through recessions, big medical bills, a Social Security cut and the loss of a spouse. Five steps, about ten minutes.</p>
+      </div>
+      <button class="btn small ghost" id="tourClose" type="button" aria-label="Close the walkthrough">✕ Close</button>
+    </div>
+    <ol>
+      <li><b>Look around first</b><span>The page opens with a made-up couple, Alex, 62, and Sam, 60, so you can see what it does before entering anything.</span></li>
+      <li><b>Start blank</b><span>Press <b>Start blank</b> at the top, then fill in the <span class="amb" aria-hidden="true"></span> amber fields: birth years, Social Security, savings, spending and your home. Plain fields are assumptions you can leave.</span></li>
+      <li><b>Read the headline</b><span>At the top right: whether the money lasts to age 95 and how much is left, after every stress test that's switched on. It updates as you type.</span></li>
+      <li><b>Run the stress tests</b><span>Switch each one on or off and watch the headline:
+        <button type="button" class="jump" data-jump="#stressOn">recessions</button>,
+        <button type="button" class="jump" data-jump="#medOn">medical bills</button>,
+        <button type="button" class="jump" data-jump="#sscOn">Social Security cut</button>,
+        <button type="button" class="jump" data-jump="#owOn">stay, downsize or rent</button>,
+        <button type="button" class="jump" data-jump="#dA">a spouse dying first</button>.</span></li>
+      <li><b>Save your plan</b><span>Press <b>Save a personal copy</b> to download one file with your numbers. Reopen it any time, even offline. Your numbers never leave your browser.</span></li>
+    </ol>
+    <div class="tour-actions">
+      <button class="btn primary" id="tourStart" type="button">Start with my numbers</button>
+      <button class="btn" id="tourLook" type="button">Explore the example first</button>
+      <span class="note">You can reopen this from <b>How it works</b> at the top. A planning tool, not financial advice.</span>
+    </div>
+  </section>
 
   <div class="grid">
     <!-- ================= INPUTS ================= -->
@@ -568,6 +614,41 @@ tr.short td:first-child { background: var(--bad-soft); }
 <div class="toast" id="toast" hidden></div>
 
 <script id="embeddedPlan" type="application/json">null</script>
+<script>
+// First-time walkthrough: shown until dismissed (remembered in this browser); hidden in saved personal copies.
+(function () {
+  const tour = document.getElementById('tour'); if (!tour) return;
+  const KEY = 'lsp:tourDone';
+  const get = () => { try { return localStorage.getItem(KEY) === '1'; } catch (e) { return false; } };
+  const set = () => { try { localStorage.setItem(KEY, '1'); } catch (e) {} };
+  let personal = false;
+  try { personal = JSON.parse(document.getElementById('embeddedPlan').textContent) !== null; } catch (e) {}
+  tour.hidden = personal || get();
+  const btn = document.getElementById('btnTour');
+  const sync = () => btn && btn.setAttribute('aria-expanded', String(!tour.hidden));
+  sync();
+  const close = () => { tour.hidden = true; set(); sync(); };
+  document.getElementById('tourClose').addEventListener('click', close);
+  document.getElementById('tourLook').addEventListener('click', close);
+  document.getElementById('tourStart').addEventListener('click', () => {
+    close(); document.getElementById('btnBlank').click();
+    const first = document.getElementById('a_name');
+    if (first) { first.scrollIntoView({ block: 'center', behavior: 'smooth' }); setTimeout(() => first.focus({ preventScroll: true }), 300); }
+  });
+  if (btn) btn.addEventListener('click', () => {
+    tour.hidden = !tour.hidden; sync();
+    if (!tour.hidden) tour.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  });
+  tour.addEventListener('click', e => {
+    const j = e.target.closest('[data-jump]'); if (!j) return;
+    const el = document.querySelector(j.dataset.jump); if (!el) return;
+    const d = el.closest('details'); if (d) d.open = true;
+    const box = d || el;
+    box.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    box.classList.remove('flash'); void box.offsetWidth; box.classList.add('flash');
+  });
+})();
+</script>
 <script>
 // Retirement projection engine — rebuilt from the Sept 2026 longevity model,
 // extended for early retirement (paycheck saving, 59½ rules, ACA, Roth ladders).

@@ -29,7 +29,7 @@ Both pages open with a made-up example so you can explore first. Then press **St
 4. Turn on **Buying a home** and compare the **Rent vs. buy** card: which path gets you free sooner?
 5. Try **Crash the year you retire** and check the chance-of-success bars by retirement age.
 
-**Glide** (if you're retired or close):
+**Glide** (if you're retired or close): first-time visitors see the same **First time here?** walkthrough (reopen it with **How it works**).
 1. Enter your balances, Social Security and spending. Read the headline: does the money last to 95, and how much is left?
 2. Turn on the **medical stress test** (two $250K hospital stays) and switch the coverage between "Not covered", Medigap and Medicare Advantage.
 3. Turn on **Your home** and compare staying, downsizing, and selling to rent.
