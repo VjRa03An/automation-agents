@@ -12,8 +12,8 @@ Work in progress. Source: CPO feedback on the hosted demo, plus open design deci
 ## B. Scoring and ranking (feedback: "not enough separation")
 | # | Item | Status |
 |---|------|--------|
-| B1 | Atlas maxes out at 23/23; Nova and Helix tie at 13 (one green, one red). Add score spread so top programs do not cap out | Open |
-| B2 | Tiebreaker rule. Candidates: remaining cost, risk status, or a combination. **Decision needed from Venkatesh** | Open, blocked on decision |
+| B1 | Atlas maxes out at 23/23 (Nova and Helix tying at 13 is handled by B2). Add score spread so top programs do not cap out; dollar value within the top band is one option | Open |
+| B2 | Tiebreaker for equal scores, by likely business value: dollar value, then value per size point, then risk status, then end date. The ranking shows the reason | Done |
 
 ## C. Making the AI visible (feedback: "AI is invisible in the hosted demo")
 | # | Item | Status |

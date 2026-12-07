@@ -63,6 +63,7 @@ Built as a working tool and as a demonstration of agentic-AI PMO/TPM tooling des
 - **Intake** — a lightweight submission form (name, description, Executive Sponsor, rough budget — the only fields a human must supply) that an **Intake Agent** triages: it drafts the problem statement, checks value-proposition quality, assesses OKR alignment, and drafts the fuller charter-feeding content (requirements, success criteria, scope, constraints, known risks) for a human reviewer to accept or override.
 - **Prioritization scoring** — every intake request and program is scored by a **Prioritization Agent** against a fixed rubric:
   - **OKR tie is a hard gate** — if a request isn't tied to a company OKR, it scores 0 regardless of size or complexity.
+  - **Tiebreaker for equal scores** — programs with the same score are ordered by likely business value: higher dollar value first (net new revenue for Product, revenue at risk for Platform), then higher value per size point, then red before amber before green, then earlier end date. The ranking shows the reason. Dollar figures are self-reported at intake, so the order is only as good as the entries.
   - Size (S–XXL), team spread (with a global bonus), and complexity.
   - A 9-point value/quality component that branches by initiative type:
     - **Product** initiatives are scored on customer impact %, new customers, and net-new revenue.

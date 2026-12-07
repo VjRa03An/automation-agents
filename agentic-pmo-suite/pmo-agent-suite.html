@@ -202,6 +202,43 @@
     return item.initiativeType==='Platform' ? platformQualityPoints(item) : businessValuePoints(item);
   }
 
+  // ---------------- Tiebreaker ----------------
+  // Programs with the same score are ordered by which is likely to bring more business value, then by risk and date.
+  // Rule-based and explainable. The dollar figures are self-reported at intake, so the order is only as good as the entries.
+  // 1) Higher dollar value (net new revenue for Product, revenue at risk for Platform), 2) higher dollar value per size point,
+  // 3) red before amber before green, 4) earlier end date, 5) portfolio order.
+  function tieKeys(p){
+    const platform = p.initiativeType==='Platform';
+    const dollars = parseRevenue(platform ? p.revenueAtRisk : p.netNewRevenue);
+    const pts = SIZE_POINTS[p.size] || 1;
+    const e = monthIdx(p.endDate);
+    return {dollars, label: platform ? 'revenue at risk' : 'net new revenue', per: dollars/pts, pts,
+      risk: ({red:0, amber:1, green:2})[p.status]===undefined ? 3 : ({red:0, amber:1, green:2})[p.status], end: e===null ? 1e9 : e};
+  }
+  function tieMoney(n){ return n>=1e6 ? '$'+(Math.round(n/1e5)/10)+'M' : n>=1e3 ? '$'+Math.round(n/1e3)+'K' : '$'+Math.round(n); }
+  // Returns {cmp, why}: cmp<0 puts a first. why names the deciding rule, or '' when only portfolio order separates them.
+  function tieCompare(a, b){
+    const A = tieKeys(a), B = tieKeys(b);
+    if(A.dollars!==B.dollars){
+      const w = x => x.dollars>0 ? tieMoney(x.dollars)+' '+x.label : 'no value entered';
+      return {cmp: B.dollars-A.dollars, why: w(A)+' vs '+w(B)};
+    }
+    if(A.dollars>0 && A.per!==B.per) return {cmp: B.per-A.per, why: 'more value per size point ('+tieMoney(A.per)+' vs '+tieMoney(B.per)+')'};
+    if(A.risk!==B.risk) return {cmp: A.risk-B.risk, why: 'risk status ('+(a.status||'unset')+' vs '+(b.status||'unset')+')'};
+    if(A.end!==B.end) return {cmp: A.end-B.end, why: 'earlier end date ('+(a.endDate||'none')+' vs '+(b.endDate||'none')+')'};
+    const i = STATE.programs.indexOf(a) - STATE.programs.indexOf(b);
+    return {cmp: i, why: ''};
+  }
+  // Wording flips when a is the one that ranks lower, so the reason always reads from the point of view of the row shown.
+  function tieNote(rows, idx){
+    const me = rows[idx];
+    const nxt = rows[idx+1] && rows[idx+1].score===me.score ? rows[idx+1] : null;
+    const prv = idx>0 && rows[idx-1].score===me.score ? rows[idx-1] : null;
+    if(nxt){ const t = tieCompare(me.p, nxt.p); return 'Tied at '+me.score+': ahead of '+nxt.p.name+(t.why ? ' on '+t.why : ' (portfolio order only)'); }
+    if(prv){ const t = tieCompare(prv.p, me.p); return 'Tied at '+me.score+': behind '+prv.p.name+(t.why ? ' on '+t.why : ' (portfolio order only)'); }
+    return '';
+  }
+
   function valueBreakdownText(vb){
     if(vb.kind==='platform'){
       return `Quality breakdown \u2014 existing-service coverage ${vb.coveragePts}, customers at risk of churn ${vb.churnPts}, revenue at risk ${vb.riskRevPts}`;
@@ -2436,7 +2473,7 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
       </tr>`;
     }).join('') || `<tr><td colspan="8"><div class="empty-state">No programs yet. Add one from the Programs tab.</div></td></tr>`;
 
-    const top3 = STATE.programs.map(p=>({p, s:computeIntakeScore(p)})).filter(x=>x.s.scored).sort((a,b)=>b.s.score-a.s.score).slice(0,3);
+    const top3 = STATE.programs.map(p=>({p, s:computeIntakeScore(p)})).filter(x=>x.s.scored).sort((a,b)=>(b.s.score-a.s.score) || tieCompare(a.p,b.p).cmp).slice(0,3);
     const priorityCard = top3.length ? `
       <div class="pagehead" style="margin-bottom:10px;"><h1 style="font-size:15px;">Engineering Resourcing Priority</h1></div>
       <div class="card">
@@ -2495,9 +2532,8 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
         budget:parseBudgetNum(p.budget), spent:finMetrics(p).spent,
         alloc:(p.tpmAllocations||[]).reduce((a,x)=>a+(Number(x.pct)||0),0), value:v};
     });
-    // Same order as the ranking table above: score, then portfolio order for ties.
-    const order = {}; STATE.programs.forEach((q,i)=>{ order[q.id] = i; });
-    rows.sort((a,b)=> (b.score-a.score) || (order[a.p.id]-order[b.p.id]));
+    // Same order as the ranking table above: score, then the tiebreaker (business value, risk, end date, portfolio order).
+    rows.sort((a,b)=> (b.score-a.score) || tieCompare(a.p,b.p).cmp);
     return rows;
   }
   function cutThresholdN(rows){ return rows.filter(r=>r.scored && r.score>=SCORE_THRESHOLD).length; }
@@ -3278,7 +3314,8 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
   function renderPriorityRanking(){
     const maxScore = 5+5+2+2+9;
     const scored = STATE.programs.map(p=>({p, s: computeIntakeScore(p)}));
-    const ranked = scored.filter(x=>x.s.scored).sort((a,b)=>b.s.score - a.s.score);
+    const ranked = scored.filter(x=>x.s.scored).sort((a,b)=>(b.s.score - a.s.score) || tieCompare(a.p,b.p).cmp);
+    const tieRows = ranked.map(x=>({p:x.p, score:x.s.score}));
     const unscored = scored.filter(x=>!x.s.scored);
 
     let rows = '';
@@ -3293,7 +3330,7 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
         : `<span class="tag" style="color:var(--red);border-color:var(--red);">at risk</span>`;
       rows += `<tr class="rowlink" data-action="open-program" data-id="${x.p.id}">
         <td class="pid">#${idx+1}</td>
-        <td>${x.p.name}</td>
+        <td>${x.p.name}${(()=>{ const n = tieNote(tieRows, idx); return n ? '<div style="font-size:11px;color:var(--text-faint);margin-top:2px;">'+escHtml(n)+'</div>' : ''; })()}</td>
         <td style="font-family:var(--mono);font-size:12px;">${x.s.score}/${maxScore}</td>
         <td style="font-size:12px;color:var(--text-muted);">${x.p.okrTied==='yes' ? (x.p.okrName||'OKR-tied') : 'No OKR'}</td>
         <td>${ragBadge(x.p.status)}</td>
@@ -3694,7 +3731,7 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
   const PFMO_FUNCTION_MAP = [
     {fn:'Strategic Alignment & Governance', owns:"Ensures every active investment ties back to the org's real strategic objectives, not just the loudest request.", status:'Built', proto:"OKR tie is a hard gate in scoring; a rule-based check flags when a program's stated OKR doesn't match the metrics it's actually tracking. A Quarterly Plan commits a funded set per business line as a versioned baseline, approved by that line's top product leader and top engineering leader from a named leadership roster (the roster is a prerequisite). No login, so approvers are not verified."},
     {fn:'Demand & Intake Management', owns:'Captures new work requests in a consistent format and triages them before they compete for resources.', status:'Built', proto:'Structured intake form; an Intake Agent drafts the problem statement, checks value-prop quality, assesses OKR fit. Voice/transcript capture included. A rule-based word-match check flags possible overlap with existing programs and other requests for a person to review.'},
-    {fn:'Prioritization & Selection', owns:'Ranks competing investments against a defensible, repeatable method instead of politics or recency.', status:'Built', proto:'Fixed rubric (OKR gate, size, team spread, complexity, 9-pt value score), with equally-weighted tracks for revenue-generating vs. reliability/infra work. A cut-line what-if shows what funding more or fewer programs frees and costs, and a rule-based rebalance meter flags when a stronger request, drift, cost trend or other signal suggests a rebalance; a person decides, with a recorded cause.'},
+    {fn:'Prioritization & Selection', owns:'Ranks competing investments against a defensible, repeatable method instead of politics or recency.', status:'Built', proto:'Fixed rubric (OKR gate, size, team spread, complexity, 9-pt value score), with equally-weighted tracks for revenue-generating vs. reliability/infra work. Equal scores are ordered by likely business value (dollar value, value per size point, then risk and end date), with the reason shown. A cut-line what-if shows what funding more or fewer programs frees and costs, and a rule-based rebalance meter flags when a stronger request, drift, cost trend or other signal suggests a rebalance; a person decides, with a recorded cause.'},
     {fn:'Program Artifact Standards', owns:'Defines and enforces a consistent shape for charters, plans, status reports, etc. across every program.', status:'Built', proto:'Seven agents (Charter, Plan, Status, Risk Register, Dependency Tracker, OKR Report, Landing Page), each against a fixed template, grounded in shared context.'},
     {fn:'Resource & Capacity Management', owns:'Tracks who/what is allocated where, and prevents silent over-commitment of scarce delivery capacity.', status:'Partial', proto:"Allocations above 80% of a TPM's capacity trigger a warning and need explicit confirmation (a hard block is not built; confirmed exceptions are logged). A month-by-month TPM heat map with a next-available date is built from program dates. An exploration reserve (up to 10% of capped capacity) is a planning guideline that warns, not blocks. Engineering and budget capacity aren't modeled."},
     {fn:'Risk, Issue & Knowledge Management', owns:'Surfaces and mitigates risk, and carries lessons from past programs forward instead of relearning them.', status:'Partial', proto:'Per-program risk register plus a seeded pattern library matched from prior programs \u2014 not yet fed by a live, closed-loop post-mortem process.'},
