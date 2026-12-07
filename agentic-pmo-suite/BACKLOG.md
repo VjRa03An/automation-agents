@@ -18,8 +18,8 @@ Work in progress. Source: CPO feedback on the hosted demo, plus open design deci
 ## C. Making the AI visible (feedback: "AI is invisible in the hosted demo")
 | # | Item | Status |
 |---|------|--------|
-| C1 | Pre-generated sample agent outputs for Atlas, shown in the hosted demo and labeled "pre-generated sample, not live output" | Open |
-| C2 | Move the rigor meter (the most original idea) to the front of Getting Started and the tour | Open |
+| C1 | Pre-generated sample agent outputs for Atlas (charter, plan, status, risk register, dependency tracker, OKR report, prioritization read), labeled "pre-generated sample, not live output". Not covered yet: landing page, gate readiness memo, change-impact memo | Done |
+| C2 | Rigor meter moved to the front: second step of the tour, first item and lead card on Getting Started, second in the navigation | Done |
 
 ## D. Focus and positioning (feedback: "breadth over depth")
 | # | Item | Status |

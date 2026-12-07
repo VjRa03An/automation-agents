@@ -41,15 +41,16 @@ Not built yet for either route: login and roles, a shared database, an admin scr
 
 New here? The app opens with a short first-run tour, and the **Getting Started** tab has a checklist of things to try and what is real versus sample. You can replay the tour from there.
 
-[Open the app](https://vjra03an.github.io/automation-agents/agentic-pmo-suite/pmo-agent-suite.html). It loads with sample programs, TPMs and intake requests, so you can click around right away. Nothing you do is saved; reload to start over.
+[Open the app](https://vjra03an.github.io/automation-agents/agentic-pmo-suite/pmo-agent-suite.html). It loads with sample programs, TPMs and intake requests, so you can click around right away. Changes are kept in your browser only (local storage), so they stay on that browser and device; clearing site data resets it.
 
-1. **See the portfolio.** Start on **Portfolio Tracker** for status, budget and TPM allocation across all programs. Then open **Priority Ranking** to see every program and request ranked by the same scoring rubric, with the cut line set by TPM capacity.
-2. **Submit a request.** Go to **Intake** and fill in **Submit New Request**: a name, a short description, the sponsor, a rough budget, and the rigor questions (complexity, integration, stack layers, release type). The request is scored right away and gets a rigor level.
-3. **Review it like a PMO lead.** Click any request in the Intake list to see its score breakdown. Override a score if you disagree; the override is badged and can always be reverted.
-4. **Approve it.** Click **approve** and assign a TPM. The app warns you if an assignment would put a TPM above 80% capacity and asks you to confirm (check **TPM Team** to see why); confirmed exceptions are logged in the Audit Log. The approved request becomes a program and **keeps its rigor level**, so it starts with its process already decided.
-5. **Check the process and the trail.** Open **Rigor Meter** to see each program's level and recommended process; move the slider to override it. Then open **Audit Log**: every score, override, approval and rigor change is recorded with who made it (set your name under **Acting as**).
+1. **Start with the Rigor Meter.** It is the idea the prototype is built around: each program is scored on complexity, integration, the parts of the stack it touches and release type, and the score recommends a light, standard or high-rigor process. Move a slider to override it; the override is badged and reversible. It is rule-based arithmetic, not an AI guess.
+2. **See the portfolio.** Start on **Portfolio Tracker** for status, budget and TPM allocation across all programs. Then open **Priority Ranking** to see every program and request ranked by the same scoring rubric, with the cut line set by TPM capacity.
+3. **Submit a request.** Go to **Intake** and fill in **Submit New Request**: a name, a short description, the sponsor, a rough budget, and the rigor questions (complexity, integration, stack layers, release type). The request is scored right away and gets a rigor level.
+4. **Review it like a PMO lead.** Click any request in the Intake list to see its score breakdown. Override a score if you disagree; the override is badged and can always be reverted.
+5. **Approve it.** Click **approve** and assign a TPM. The app warns you if an assignment would put a TPM above 80% capacity and asks you to confirm (check **TPM Team** to see why); confirmed exceptions are logged in the Audit Log. The approved request becomes a program and **keeps its rigor level**, so it starts with its process already decided.
+6. **Check the process and the trail.** Open **Rigor Meter** to see each program's level and recommended process; move the slider to override it. Then open **Audit Log**: every score, override, approval and rigor change is recorded with who made it (set your name under **Acting as**).
 
-**Want more?** Open any program from **Programs** to see the seven document agents (charter, plan, status report, risk register and more). The **Generate with AI** buttons need the Claude API, so they don't run in this hosted version; see *Known limitation* below.
+**Want more?** Open any program from **Programs** to see the seven document agents (charter, plan, status report, risk register and more). The **Atlas** sample program ships with pre-generated sample outputs (charter, plan, status report, risk register, dependency tracker, OKR report and a prioritization read), each clearly labeled "pre-generated sample, not live output" and never logged as an agent run, so you can see what the agents produce without running them. The **Generate with AI** buttons need the Claude API, so they don't run in this hosted version; see *Known limitation* below.
 
 ---
 

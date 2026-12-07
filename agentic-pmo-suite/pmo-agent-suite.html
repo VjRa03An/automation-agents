@@ -141,6 +141,10 @@
     okr: {sections:['Objective','Key Results (table: Key Result, Target, Current, Commentary)']},
     landing: {sections:['Elevator Pitch (1 sentence)','Why This Matters','Current Status Callout','Team & Contacts','FAQ (2-3 Q&As)']},
   };
+  // Pre-generated sample outputs for the Atlas sample program, so the hosted demo shows what the agents produce without
+  // calling the model. Written by hand from Atlas's own sample data. Always labeled as samples in the UI, never logged as an
+  // agent run, and never overwrite anything a person has generated. Regenerating replaces the sample and removes its label.
+  const ATLAS_SAMPLES = {"charter": "# Atlas Platform Migration: Program Charter\n\n## Purpose\nMove the core monolith to five independently deployable services behind a new API gateway, so releases stop slipping and platform operating cost falls. The program protects an estimated $25M of revenue from customers who have said they may leave over reliability.\n\n## Objectives\n- Decompose the monolith into 5 services: Data, UI, Backend, Integration and Service layer.\n- Cut release lead time by 50%.\n- Cut platform operating cost by 15% (FY26 Eng OKR).\n- Cut over with zero customer-facing incidents.\n- Decommission the monolith by end of 2026.\n\n## Scope\n**In scope:** core service decomposition, API gateway, CI/CD pipeline per service, data migration.\n**Out of scope:** new customer-facing features. This is re-platforming only, with no functional changes.\n\n## Success Criteria\n| Criterion | Target |\n|---|---|\n| Services independently deployable | 5 of 5 |\n| Release lead time | 50% shorter |\n| Customer-facing incidents during cutover | 0 |\n| Monolith | Fully decommissioned by end of 2026 |\n\n## Key Stakeholders (RACI)\n| Role | Who | R | A | C | I |\n|---|---|---|---|---|---|\n| Sponsor | VP Engineering | | A | | |\n| Program lead (TPM) | VS | R | | | |\n| Security | Security team | | | C | |\n| Aurora Billing Consolidation | Downstream program | | | C | I |\n| Enterprise account owners | Customer success | | | | I |\n\n## High-Level Timeline\n| Phase | Window |\n|---|---|\n| Discovery and business case | Jan to Feb 2026 (gate approved) |\n| Planning | Feb to Apr 2026 |\n| Execution: build, migrate, cut over | Apr to Dec 2026 |\n| Decommission and close | Dec 2026 |\n\n## Budget Summary\n$4.2M total. Spend is tracked monthly against manually entered actuals on the Financials tab.\n\n## Assumptions and Constraints\n- Cutover windows are limited to weekends.\n- Cutover must not disrupt active enterprise renewal cycles.\n- Security must sign off on the gateway's auth model before cutover.\n- The legacy data layer has no clean seams, so a dual-write period is expected and its length is unknown.\n\n## Governance and Escalation Path\nTPM raises to the VP Engineering sponsor within two working days of a red risk. Stage-gate decisions go to a named approver and are logged. Anything that moves the end date or budget goes through Change Control.\n", "plan": "# Atlas Platform Migration: Project Plan\n\n## Milestones\n| Phase | Milestone | Target | Deliverable |\n|---|---|---|---|\n| Planning | Service boundaries agreed | Q1 | Signed-off decomposition map for the 5 services |\n| Execution | API gateway live in staging | Q2 | Gateway with auth model submitted for Security review |\n| Execution | Security sign-off on gateway | Q2 | Written approval of the auth model |\n| Execution | CI/CD per service | Q3 | Independent pipeline for each of the 5 services |\n| Execution | Data layer split, dual-write running | Q3 | Zero-downtime migration runbook, dual-write monitoring |\n| Execution | Gateway live in production | Q3 | Production gateway fronting all services |\n| Execution | Weekend cutover waves | Q4 | Services moved in waves, each with a rollback plan |\n| Closing | Observability parity confirmed | Q4 | Alerting and dashboards match the monolith |\n| Closing | Monolith decommissioned | End of 2026 | Retirement checklist signed off |\n\n## Key Dependencies\n- Security review of the gateway auth model gates the production gateway date.\n- Aurora Billing Consolidation cannot start its billing cutover until the Atlas gateway is live in production.\n- Cutover weekends must avoid enterprise renewal windows.\n- The data split depends on finding workable seams in the legacy data layer.\n", "status": "# Atlas Platform Migration: Status Report\n\n## Overall RAG Status: AMBER\nDelivery is moving, but two things threaten the end date: the gateway auth model has not been reviewed by Security, and the data split is taking longer than planned because the legacy data layer has no clean seams.\n\n## Accomplishments This Period\n- Service boundaries settled for all five services.\n- Gateway running in staging.\n- CI/CD pipelines in place for the first services.\n- Dual-write design reviewed with the Data team.\n\n## Planned Next Period\n- Get the gateway auth model in front of Security and agree a review date.\n- Finish the dual-write monitoring and run the first rehearsal.\n- Schedule the first cutover wave outside renewal windows.\n\n## Key Risks / Issues\n- Gateway sign-off pending. Without it, the production gateway date slips and Aurora slips with it.\n- The dual-write period may run longer than the plan allows.\n- Little schedule slack remains before the end-of-2026 decommission target.\n\n## Decisions Needed From Sponsor\n1. Ask Security for a fixed review date for the gateway auth model.\n2. Decide whether to keep end of 2026 as the decommission date or re-baseline through Change Control.\n3. Confirm the cutover weekends that avoid renewal windows.\n\n## Key Metrics Snapshot (sample figures)\n| Metric | Target | Now |\n|---|---|---|\n| Services independently deployable | 5 | 2 |\n| Release lead time reduction | 50% | In progress |\n| Customer-facing incidents during cutover | 0 | 0 |\n| Budget | $4.2M | On plan per entered actuals |\n", "risk": "# Atlas Platform Migration: Risk Register\n\n| ID | Risk Description | Likelihood | Impact | Mitigation | Owner | Status |\n|---|---|---|---|---|---|---|\n| R1 | Legacy data layer has no clean seams, so the dual-write period runs longer than planned | High | High | Rehearse the split on a copy, add dual-write monitoring, agree a maximum dual-write window with the sponsor | VS (TPM) and Data lead | Open |\n| R2 | Security has not reviewed the gateway auth model, so production gateway date slips | Medium | High | Book a dated review now, share the auth design early, keep a fallback design ready | VS (TPM) | Open |\n| R3 | Atlas gateway slip delays Aurora Billing Consolidation by the same margin | Medium | High | Share the gateway date with the Aurora team weekly, agree a go/no-go checkpoint before Aurora commits dates | VS (TPM) | Open |\n| R4 | Cutover collides with an enterprise renewal window and a customer sees an incident | Low | High | Cutover only on weekends outside renewal windows, rollback plan per wave, customer success on call | Engineering lead | Open |\n| R5 | Observability gaps hide a regression until after the monolith is retired | Medium | Medium | Do not retire the monolith until alerting parity is signed off | Service lead | Open |\n| R6 | Little schedule slack leaves no room for another slip before end of 2026 | High | Medium | Track the critical path weekly, take any re-baseline through Change Control | VS (TPM) | Open |\n", "dependency": "# Atlas Platform Migration: Dependency Tracker\n\n| ID | Dependency | Owning Team | Needed By | Status | Impact if Delayed |\n|---|---|---|---|---|---|\n| D1 | Security sign-off on gateway auth model | Security | Before production gateway | Not yet scheduled | Production gateway slips, and Aurora's billing cutover slips by the same margin |\n| D2 | Data-layer seam analysis | Data | Before data split | In progress | Dual-write period lengthens, cutover waves move right |\n| D3 | Per-service CI/CD pipelines | Backend and Integration | Before cutover waves | In progress | Services cannot deploy independently, which is a success criterion |\n| D4 | Renewal calendar for enterprise customers | Customer success | Before cutover scheduling | Requested | Cutover could land in a renewal window |\n| D5 | Aurora Billing Consolidation (downstream, blocked by Atlas gateway) | Aurora program | After production gateway | Waiting on Atlas | Any gateway slip moves Aurora's go-live by the same margin |\n", "okr": "# Atlas Platform Migration: OKR Report\n\n## Objective\nReduce platform operating cost 15% (FY26 Eng OKR).\n\n## Key Results\n| Key Result | Target | Current | Commentary |\n|---|---|---|---|\n| Platform operating cost | 15% lower | Not yet measurable | Savings arrive after the monolith is retired, so this cannot be shown as achieved until then. |\n| Release lead time | 50% shorter | In progress | Improves as each service becomes independently deployable. 2 of 5 so far (sample figure). |\n| Customer-facing incidents during cutover | 0 | 0 | Cutover waves have not started. |\n| Services independently deployable | 5 | 2 | Sample figure. |\n\nA caution on fit: this program's value statement is about reliability and protecting $25M of revenue at risk, while the OKR it is tied to is a cost target. The cost saving is real but arrives last. Treat the OKR tie as valid and keep the reliability case visible alongside it.\n", "priority": "**1. Problem Statement**\nAtlas replaces a monolith that delays releases and has caused three major incidents in two quarters, so that releases are faster and the platform costs less to run.\n\n**2. Value Proposition Quality Check**\nPlatform initiative. The case is quantified: about 80% of existing customers are covered, about 60% are at risk of churn if nothing changes, and $25M of revenue is at risk. That is a strong case on all three measures.\n\n**3. OKR Alignment Assessment**\nTies to \"Reduce platform operating cost 15% (FY26 Eng OKR)\". The tie is plausible, though the savings arrive only after the monolith is retired.\n\n**4. Sizing, Team Spread & Complexity Assessment**\nSize XXL. Five teams: Data, UI, Backend, Integration and Service. Global. Complexity High, because of the data-layer split and a cross-program dependency.\n\n**5. Recommendation**\nHold current engineering resourcing. This is the highest-value program in the portfolio, but it is amber, so protect its capacity rather than add to it until the gateway sign-off is resolved.\n"};
   const PHASES = ['Discovery','Planning','Execution','Closing','Closed'];
   const STATUSES = ['green','amber','red'];
 
@@ -550,6 +554,7 @@
     (STATE.programs||[]).forEach(ensureBenefitsData);
     STATE.auditLog = STATE.auditLog || [];
     ensureAuditSamples();
+    ensureAtlasSamples();
     ensureOnboarding();
     ensureRebalance();
     ensureLeaders();
@@ -983,6 +988,7 @@ Quantified data on file: ${p.initiativeType==='Platform'
       const rawText = (data.content||[]).filter(b=>b.type==='text').map(b=>b.text).join('\n\n');
       const {assessment, displayText} = parseAgentScoreBlock(rawText || '');
       p.priorityTriage = displayText || rawText || '_Agent returned no content \u2014 try again._';
+      if(p.sampleOutputs) delete p.sampleOutputs.priority;
       if(assessment){
         p.agentAssessment = assessment;
         if(p.scoreSource !== 'override'){
@@ -1024,6 +1030,7 @@ Quantified data on file: ${p.initiativeType==='Platform'
       const text = (data.content||[]).filter(b=>b.type==='text').map(b=>b.text).join('\n\n');
       p.artifacts = p.artifacts || {};
       p.artifacts[type] = text || '_Agent returned no content \u2014 try again._';
+      if(p.sampleOutputs) delete p.sampleOutputs[type];
       { const meta = ARTIFACT_TYPES.find(a=>a.key===type); if(text) audit({type:'agent', entityId:p.id, entity:p.name, action:'Agent run: '+(meta?meta.label:type), after:meta?meta.agent:''}); }
       await saveState();
     }catch(e){
@@ -1961,6 +1968,21 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
 
   // Illustrative leadership overrides so the Audit Log is not empty in a demo. They are flagged
   // sample:true and labeled "sample" in the UI; they are not records of real decisions.
+  function ensureAtlasSamples(){
+    if(STATE.atlasSamplesSeeded) return;
+    STATE.atlasSamplesSeeded = true;
+    const p = STATE.programs.find(x=>(x.name||'').indexOf('Atlas')===0);
+    if(!p) return;
+    p.artifacts = p.artifacts || {}; p.sampleOutputs = p.sampleOutputs || {};
+    Object.keys(ATLAS_SAMPLES).forEach(k=>{
+      if(k==='priority'){ if(!p.priorityTriage){ p.priorityTriage = ATLAS_SAMPLES[k]; p.sampleOutputs.priority = true; } }
+      else if(!p.artifacts[k]){ p.artifacts[k] = ATLAS_SAMPLES[k]; p.sampleOutputs[k] = true; }
+    });
+  }
+  function sampleBanner(p, key){
+    if(!(p.sampleOutputs||{})[key]) return '';
+    return '<div style="border:1px solid var(--amber);background:rgba(230,160,40,0.08);border-radius:8px;padding:8px 12px;margin-bottom:12px;font-size:12px;line-height:1.5;"><strong style="color:var(--amber);">PRE-GENERATED SAMPLE, NOT LIVE OUTPUT.</strong> Written ahead of time from this sample program\u2019s data so you can see the shape of what the agent produces without running it. It is not logged as an agent run. Press the button above to run the live agent (this needs Claude.ai) and replace it.</div>';
+  }
   function ensureAuditSamples(){
     if(STATE.auditSamplesSeeded) return;
     STATE.auditSamplesSeeded = true;
@@ -2047,10 +2069,10 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
   function renderRail(){
     const items = [
       {key:'start', label:'Getting Started'},
+      {key:'rigor', label:'Rigor Meter'},
       {key:'quarter', label:'Quarterly Plan' + (rbCount() ? ' ('+rbCount()+')' : '')},
       {key:'tracker', label:'Portfolio Tracker'},
       {key:'priority', label:'Priority Ranking'},
-      {key:'rigor', label:'Rigor Meter'},
       {key:'programs', label:'Programs'},
       {key:'intake', label:'Intake'},
       {key:'team', label:'TPM Team'},
@@ -3789,7 +3811,7 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
   // Tracked on the Roadmap but deliberately NOT counted in the 14 standard PfMO functions or the
   // weighted percentage above; a separate line so the standard-function figure stays comparable.
   const SUPPLEMENTARY_ROWS = [
-    {fn:'Onboarding', owns:'Gets new users productive quickly with guidance matched to their role, so adoption does not depend on someone walking them through it.', status:'Partial', proto:"First-run tour, a Getting Started checklist, and a role-based user guide for requesters, TPMs, PMO leads and executives. No role-specific starting views, setup wizard or in-context help yet, and roles are not enforced because there is no login."}
+    {fn:'Onboarding', owns:'Gets new users productive quickly with guidance matched to their role, so adoption does not depend on someone walking them through it.', status:'Partial', proto:"First-run tour and Getting Started checklist (both lead with the Rigor Meter), pre-generated and labeled sample agent outputs on the Atlas program, and a role-based user guide for requesters, TPMs, PMO leads and executives. No role-specific starting views, setup wizard or in-context help yet, and roles are not enforced because there is no login."}
   ];
 
   // The seven gaps between this prototype and a production tool. Kept next to PFMO_FUNCTION_MAP so the
@@ -3964,6 +3986,7 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
             <span class="agentchip">AGENT: ${PRIORITY_AGENT}</span>
             <button class="btn small" data-action="generate-priority" data-id="${p.id}" ${loadingP?'disabled':''}>${loadingP ? 'Scoring\u2026' : (p.priorityTriage ? 'Re-run Agent' : 'Run Prioritization Agent')}</button>
           </div>
+          ${loadingP ? '' : sampleBanner(p, 'priority')}
           ${loadingP ? `<div class="empty-state">${PRIORITY_AGENT} is assessing this program\u2026</div>` :
             p.priorityTriage ? `<div class="artifact-body">${window.marked ? marked.parse(p.priorityTriage) : p.priorityTriage}</div>` :
             `<div class="empty-state">No assessment yet.</div>`}
@@ -4034,6 +4057,7 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
             <span class="agentchip">AGENT: ${meta.agent}</span>
             <button class="btn small" data-action="generate" data-key="${UI.tab}" ${loading?'disabled':''}>${loading ? 'Generating\u2026' : (content ? 'Regenerate' : 'Generate with AI')}</button>
           </div>
+          ${loading ? '' : sampleBanner(p, UI.tab)}
           ${loading ? `<div class="empty-state">${meta.agent} is drafting the ${meta.label.toLowerCase()}\u2026</div>` :
             content ? `<div class="artifact-body">${window.marked ? marked.parse(content) : content}</div>` :
             `<div class="empty-state">No ${meta.label.toLowerCase()} generated yet.</div>`}
@@ -4058,12 +4082,12 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
   const TOUR_STEPS = [
     {title:'Welcome to the PMO Agent Suite', view:null,
      body:'A working prototype of an AI-assisted PMO: named agents draft the standard artifacts and triage intake, while people make every approval, gate and override decision. It is a work in progress, not a finished product. The programs you see are sample data.'},
+    {title:'Start with the Rigor Meter', view:'rigor', go:'Open Rigor Meter',
+     body:'The idea this prototype is built around: one process does not fit every program. Each program is scored on complexity, integration, the parts of the stack it touches and release type, and the score recommends a light, standard or high-rigor approach. A leader can override the recommendation, and the override is badged and reversible.'},
     {title:'Portfolio Tracker', view:'tracker', go:'Open the tracker',
-     body:'Start here. One row per program with RAG status, phase, TPM allocation and end date, plus the OKR alignment, capacity heat map and financial roll-ups below it. Click any row to open that program.'},
+     body:'Next, the portfolio. One row per program with RAG status, phase, TPM allocation and end date, plus the OKR alignment, capacity heat map and financial roll-ups below it. Click any row to open that program.'},
     {title:'Intake and prioritization', view:'intake', go:'Open Intake',
      body:'New requests land in Intake. Agents help draft the request and propose a score; the score is plain arithmetic you can inspect and override (with a reason). Approving a request creates a program and assigns a TPM, with a warning if that TPM would go over 80% capacity.'},
-    {title:'Rigor Meter', view:'rigor', go:'Open Rigor Meter',
-     body:'Not every program needs the same process. The Rigor Meter scores a program on size, risk and visibility and recommends a light, standard or high-rigor approach. You can adjust it layer by layer.'},
     {title:'Program workspace and stage gates', view:'programs', go:'Open Programs',
      body:'Open a program to generate a charter, plan, status report, risk register, dependency tracker, OKR report or landing page. Stage gates get an advisory readiness memo, but a named approver makes the decision.'},
     {title:'Humans decide, and it is logged', view:'audit', go:'Open Audit Log',
@@ -4072,9 +4096,9 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
      body:'The Roadmap & Scope tab is the honest scorecard: which PfMO functions are built, partial or not yet attempted, and the seven gaps between this prototype and a production tool. You can reopen this tour any time from Getting Started.'}
   ];
   const START_CHECKLIST = [
+    {view:'rigor', label:'Start with the Rigor Meter', hint:'Move a program\u2019s slider and watch the recommended process change.'},
     {view:'tracker', label:'Scan the Portfolio Tracker', hint:'Which programs are red or amber, and when does each end?'},
     {view:'priority', label:'Check Priority Ranking', hint:'See how scores are built and which programs clear the threshold.'},
-    {view:'rigor', label:'Try the Rigor Meter', hint:'Toggle a layer and watch the recommended process change.'},
     {view:'programDetail', label:'Open a program', hint:'Look at its tabs: charter, plan, status, risks, gates, financials.'},
     {view:'intake', label:'Review an intake request', hint:'Try the Aurora request, or paste a transcript to fill the form.'},
     {view:'team', label:'See TPM capacity', hint:'Heat map by month and when each TPM is next available.'},
@@ -4132,10 +4156,16 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
           The PMO Agent Suite shows how AI agents can take on the repetitive PMO work (drafting charters, plans, status reports and risk registers, triaging intake, proposing priority scores) while people keep every decision. The sample programs are made up, and the Roadmap & Scope tab says plainly what is and is not built.
         </div>
         <div style="display:flex;gap:10px;margin-top:14px;flex-wrap:wrap;">
-          <button class="btn" data-action="start-tour">Take the 2-minute tour</button>
+          <button class="btn" data-action="nav" data-view="rigor">Start with the Rigor Meter</button>
+          <button class="btn ghost" data-action="start-tour">Take the 2-minute tour</button>
           <button class="btn ghost" data-action="nav" data-view="tracker">Go to the Portfolio Tracker</button>
           <a class="btn ghost" style="text-decoration:none;display:inline-block;" href="https://github.com/VjRa03An/automation-agents/blob/main/agentic-pmo-suite/Agentic-PMO-Suite-Role-Based-User-Guide.pdf" target="_blank" rel="noopener noreferrer">Role-based user guide (PDF) \u2197</a>
         </div>
+      </div>
+      <div class="card" style="border-color:var(--accent);">
+        <div style="font-family:var(--disp);font-weight:600;font-size:15px;margin-bottom:4px;">The idea to start with: the Rigor Meter</div>
+        <div style="font-size:13px;line-height:1.6;max-width:760px;color:var(--text-muted);">Most PMOs apply one heavy process to everything, or none at all. The Rigor Meter scores each program on complexity, integration, the parts of the stack it touches and release type, and recommends how much process it needs. A leader can override it, and every override is badged and recorded. It is rule-based arithmetic you can inspect, not an AI guess.</div>
+        <div style="margin-top:10px;"><span class="pillbtn" data-action="nav" data-view="rigor">Open the Rigor Meter</span></div>
       </div>
       <div class="card">
         <div style="display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin-bottom:6px;">
