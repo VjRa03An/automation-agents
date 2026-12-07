@@ -481,12 +481,29 @@
     };
   }
 
-  async function loadState(){
+  // Storage: use the host's window.storage when it exists, otherwise the browser's localStorage (the hosted copy
+  // has no window.storage). Every call is wrapped so a blocked or missing store never throws into the console.
+  const STORE_KEY = 'pmo-suite-data';
+  async function storeGet(){
     try{
-      const r = await window.storage.get('pmo-suite-data', false);
-      STATE = r ? JSON.parse(r.value) : seedState();
+      if(window.storage && window.storage.get){ const r = await window.storage.get(STORE_KEY, false); return r ? r.value : null; }
+    }catch(e){}
+    try{ return window.localStorage ? window.localStorage.getItem(STORE_KEY) : null; }catch(e){ return null; }
+  }
+  async function storeSet(v){
+    try{
+      if(window.storage && window.storage.set){ await window.storage.set(STORE_KEY, v, false); return true; }
+    }catch(e){}
+    try{ if(window.localStorage){ window.localStorage.setItem(STORE_KEY, v); return true; } }catch(e){}
+    return false;
+  }
+  async function loadState(){
+    let fresh = false;
+    try{
+      const raw = await storeGet();
+      if(raw){ STATE = JSON.parse(raw); } else { STATE = seedState(); fresh = true; }
     }catch(e){
-      STATE = seedState();
+      STATE = seedState(); fresh = true;
     }
     ensureDemoRefresh();
     (STATE.programs||[]).forEach(ensureGateData);
@@ -499,12 +516,12 @@
     ensureOnboarding();
     ensureRebalance();
     ensureLeaders();
+    if(fresh) rosterSampleLoad();
     if(!STATE.onboarding.tourSeen) UI.tour = {step:0};
     render();
   }
   async function saveState(){
-    try{ await window.storage.set('pmo-suite-data', JSON.stringify(STATE), false); }
-    catch(e){ console.error('Storage save failed', e); }
+    await storeSet(JSON.stringify(STATE));
   }
 
   function getProgram(id){ return STATE.programs.find(p=>p.id===id); }
@@ -2380,22 +2397,10 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
     const nova = byName('Nova'), helix = byName('Helix');
     if(nova && nova.endDate==='2026-09') nova.endDate = '2026-11';
     if(helix && helix.endDate==='2026-08') helix.endDate = '2026-12';
-    if(STATE.sampleProjectsSeeded) return;
+    // The two earlier "Sample Project" placeholders were unscored and cluttered the ranking: remove them, but only
+    // while they are still untouched (never scored), so anything a person has worked on is kept.
     STATE.sampleProjectsSeeded = true;
-    const tpm = name => (STATE.tpms||[]).find(t=>t.name===name);
-    const vs = tpm('VS'), mt = tpm('MT');
-    const mk = (name, sponsor, phase, budget, start, end, alloc, okr) => ({
-      id: uid('prg'), name, sponsor, phase, status:'green', budget, startDate:start, endDate:end,
-      objective:'Illustrative sample program that shows a longer-running initiative on the tracker, capacity and gate views.',
-      valueProp:'', technicalScope:'', requirements:'', successCriteria:'', scopeIn:'', scopeOut:'', constraints:'', knownRisks:'',
-      tpmAllocations: alloc, artifacts:{},
-      okrTied:'yes', okrName:okr, size:'S', teams:['UI'], global:false, complexity:'Low',
-      initiativeType:'Product', customerImpactPct:'', newCustomers:'', netNewRevenue:'',
-      existingCustomerCoveragePct:'', customersAtRiskPct:'', revenueAtRisk:'', qualityDimensions:[],
-      targetDate:'', scoreSource:null, agentAssessment:null, priorityTriage:null
-    });
-    STATE.programs.push(mk('Sample Project 1', 'Sample Sponsor', 'Planning', '$600K', '2026-09', '2027-01', vs?[{tpmId:vs.id, pct:10}]:[], 'Improve NPS +10 points (FY26 Product OKR)'));
-    STATE.programs.push(mk('Sample Project 2', 'Sample Sponsor', 'Discovery', '$450K', '2026-10', '2027-03', mt?[{tpmId:mt.id, pct:10}]:[], 'Enterprise renewal readiness (FY26 GTM OKR)'));
+    STATE.programs = STATE.programs.filter(p=>!(/^Sample Project [12]$/.test(p.name||'') && p.sponsor==='Sample Sponsor' && !p.scoreSource && !p.agentAssessment));
   }
   function endCell(p){
     const e = monthIdx(p.endDate);
@@ -3034,15 +3039,16 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
     audit({type:'planning', entity:'Leadership roster', action:'Leader removed: '+l.name+' ('+LD_ROLES[l.role]+(l.businessLine?', '+l.businessLine:'')+')', before:'on roster', after:'', reason:by+': '+reason});
     UI.ldRem = null; UI.ldError = null; saveState(); render();
   }
-  function rosterSample(){
+  function rosterSample(){ if(rosterSampleLoad()){ saveState(); render(); } }
+  function rosterSampleLoad(){
     ensureLeaders();
-    if(STATE.leaders.length) return;
+    if(STATE.leaders.length) return false;
     const mk = (name, title, role, bl) => ({id:uid('ld'), name, title, role, businessLine:bl, added:todayStr(), addedBy:'sample', sample:true});
     STATE.leaders = [mk('Sample Chief Product Officer','Chief Product Officer','executive',''), mk('Sample Product Lead A','Head of Product','product','Consumer'), mk('Sample Engineering Lead A','Head of Engineering','engineering','Consumer'),
       mk('Sample Product Lead B','Head of Product','product','Platform'), mk('Sample Engineering Lead B','Head of Engineering','engineering','Platform')];
     let n = 0; STATE.programs.forEach(x=>{ if(!x.businessLine && x.phase!=='Closed'){ x.businessLine = n%2 ? 'Platform' : 'Consumer'; n++; } });
     audit({type:'planning', entity:'Leadership roster', action:'Sample roster loaded', before:'', after:'5 sample leaders, 2 business lines; '+n+' open program(s) given a sample business line', reason:'To try the prototype; replace with real names'});
-    saveState(); render();
+    return true;
   }
   function renderRoster(){
     ensureLeaders();

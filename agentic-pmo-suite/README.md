@@ -114,4 +114,6 @@ That restructuring (splitting this into `index.html` / `app.js` / a backend func
 
 ## State / persistence
 
-All state (programs, TPMs, intake queue, generated artifacts) lives in `window.storage` (in-artifact persistence) or, when run as a plain page, in memory only — it resets on reload unless wired to real storage.
+All state (programs, TPMs, intake queue, generated artifacts) lives in `window.storage` when run as a Claude.ai artifact. When run as a plain page (for example the hosted copy), it falls back to the browser's `localStorage`, so it persists on that browser and device only; clearing site data resets it. On a first run the app loads a clearly labeled sample roster so the Quarterly Plan is usable straight away.
+
+Open work is tracked in [BACKLOG.md](BACKLOG.md).
