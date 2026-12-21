@@ -2082,6 +2082,7 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
       audit: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M6 3h9l4 4v14H6z"/><path d="M9 12h7M9 16h7M9 8h3"/></svg>',
       rigor: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 16a8 8 0 0 1 16 0"/><path d="M12 16l4-5"/><circle cx="12" cy="16" r="1.2"/></svg>',
       quarter: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/></svg>',
+      report: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M6 3h9l3 3v15H6z"/><path d="M9 11h6M9 15h6"/></svg>',
       guide: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 5h16v11H9l-5 4z"/></svg>',
       diagnose: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5M8 11h6M11 8v6"/></svg>',
       decide: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M5 12l4 4 10-10"/><rect x="3" y="3" width="18" height="18" rx="3"/></svg>',
@@ -2099,6 +2100,7 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
       {key:'diagnose', label:'Portfolio Diagnosis'},
       {key:'rigor', label:'Rigor Meter'},
       {key:'quarter', label:'Quarterly Plan' + (rbCount() ? ' ('+rbCount()+')' : '')},
+      {key:'report', label:'Rebalance Report'},
       {key:'tracker', label:'Portfolio Tracker'},
       {key:'priority', label:'Priority Ranking'},
       {key:'programs', label:'Programs'},
@@ -3269,6 +3271,7 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
           <label style="margin-top:8px;">What was decided, and what moved?</label><textarea id="rbDecision" placeholder="Options considered, the choice, and the reasoning">${escHtml(dr.decision||'')}</textarea>
           <div class="grid2"><div><label>Approver (name / role)</label><input id="rbApprover" value="${escHtml(dr.approver||'')}"></div><div></div></div>
           <button class="btn small" data-action="rb-record">Record decision</button>
+          <button class="btn ghost small" data-action="nav" data-view="report" style="margin-left:6px;">See the report</button>
         </details>
         ${hist ? `<table style="margin-top:12px;"><thead><tr><th>Date</th><th>Type</th><th>Trigger</th><th>Decision</th><th>Reversed?</th></tr></thead><tbody>${hist}</tbody></table>` : ''}
       </div>`;
@@ -3808,7 +3811,7 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
   const PFMO_FUNCTION_MAP = [
     {fn:'Strategic Alignment & Governance', owns:"Ensures every active investment ties back to the org's real strategic objectives, not just the loudest request.", status:'Built', proto:"OKR tie is a hard gate in scoring; a rule-based check flags when a program's stated OKR doesn't match the metrics it's actually tracking. A Quarterly Plan commits a funded set per business line as a versioned baseline, approved by that line's top product leader and top engineering leader from a named leadership roster (the roster is a prerequisite). No login, so approvers are not verified."},
     {fn:'Demand & Intake Management', owns:'Captures new work requests in a consistent format and triages them before they compete for resources.', status:'Built', proto:'Structured intake form; an Intake Agent drafts the problem statement, checks value-prop quality, assesses OKR fit. Voice/transcript capture included. A rule-based word-match check flags possible overlap with existing programs and other requests for a person to review.'},
-    {fn:'Prioritization & Selection', owns:'Ranks competing investments against a defensible, repeatable method instead of politics or recency.', status:'Built', proto:'Fixed rubric (OKR gate, size, team spread, complexity, 9-pt value score), with equally-weighted tracks for revenue-generating vs. reliability/infra work. Equal scores are ordered by likely business value (dollar value, value per size point, then risk and end date), with the reason shown, and programs within 2 points of the maximum are spread by dollar value (up to +2 ranking points) so the cap does not hide differences. A free, rules-only Decision Check mode (goals, capacity, ranking, one-page memo) runs the same rubric on a team\u2019s own list. A cut-line what-if shows what funding more or fewer programs frees and costs, and a rule-based rebalance meter flags when a stronger request, drift, cost trend or other signal suggests a rebalance; a person decides, with a recorded cause. An in-app Ask the Guide answers onboarding questions from fixed topics and plays a narrated demo using the browser\u2019s own voice (no AI call). A rules-only Portfolio Diagnosis lists the programs to focus on first and proposes at most 3 stops and 3 starts, which a named approver must record.'},
+    {fn:'Prioritization & Selection', owns:'Ranks competing investments against a defensible, repeatable method instead of politics or recency.', status:'Built', proto:'Fixed rubric (OKR gate, size, team spread, complexity, 9-pt value score), with equally-weighted tracks for revenue-generating vs. reliability/infra work. Equal scores are ordered by likely business value (dollar value, value per size point, then risk and end date), with the reason shown, and programs within 2 points of the maximum are spread by dollar value (up to +2 ranking points) so the cap does not hide differences. A free, rules-only Decision Check mode (goals, capacity, ranking, one-page memo) runs the same rubric on a team\u2019s own list. A cut-line what-if shows what funding more or fewer programs frees and costs, and a rule-based rebalance meter flags when a stronger request, drift, cost trend or other signal suggests a rebalance; a person decides, with a recorded cause. An in-app Ask the Guide answers onboarding questions from fixed topics and plays a narrated demo using the browser\u2019s own voice (no AI call). A one-page Rebalance Report joins the rebalance record, the Decision Check and the decision log. A rules-only Portfolio Diagnosis lists the programs to focus on first and proposes at most 3 stops and 3 starts, which a named approver must record.'},
     {fn:'Program Artifact Standards', owns:'Defines and enforces a consistent shape for charters, plans, status reports, etc. across every program.', status:'Built', proto:'Seven agents (Charter, Plan, Status, Risk Register, Dependency Tracker, OKR Report, Landing Page), each against a fixed template, grounded in shared context.'},
     {fn:'Resource & Capacity Management', owns:'Tracks who/what is allocated where, and prevents silent over-commitment of scarce delivery capacity.', status:'Partial', proto:"Allocations above 80% of a TPM's capacity trigger a warning and need explicit confirmation (a hard block is not built; confirmed exceptions are logged). A month-by-month TPM heat map with a next-available date is built from program dates. An exploration reserve (up to 10% of capped capacity) is a planning guideline that warns, not blocks. Engineering and budget capacity aren't modeled."},
     {fn:'Risk, Issue & Knowledge Management', owns:'Surfaces and mitigates risk, and carries lessons from past programs forward instead of relearning them.', status:'Partial', proto:'Per-program risk register plus a seeded pattern library matched from prior programs \u2014 not yet fed by a live, closed-loop post-mortem process.'},
@@ -4727,6 +4730,8 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
      a:"In Priority Ranking you can move the cut line to see what funding more or fewer programs frees and costs. Programs below the threshold are shown as candidates to shrink or cut. It is a what-if; it changes nothing by itself.", go:{view:'priority', label:"Open Priority Ranking"}},
     {id:'record', t:"How do I record a rebalance?", kw:["record","approve","approver","quarterly plan","rebalance record","commit","both leaders"],
      a:"Press Take this to the rebalance record on the Diagnosis page. In the Quarterly Plan, tick what stops and what starts, name the approver and write the decision, then record it. Nothing changes until that is done. A quarterly commit needs both the top product leader and the top engineering leader.", go:{view:'quarter', label:"Open Quarterly Plan"}},
+    {id:'report', t:"What is the Rebalance Report?", kw:["report","rebalance report","one page","share","send to my boss","board","summary","export","print"],
+     a:"One page that joins three things: the rebalance record (what stopped, what started, who approved), the Decision Check (goals and capacity) and the decision log from the Audit Log. Copy it as text to send. Before anything is recorded it shows a clearly marked preview from the current proposal. Names are typed and the log lives in your browser, so it is a working record, not a tamper-proof one.", go:{view:'report', label:"Open Rebalance Report"}},
     {id:'override', t:"How do I score a request by hand?", kw:["override","manual","by hand","set score","aurora","unscored","not scored","apply override"],
      a:"Open Intake, click the request, and use PMO Override: choose OKR tie, size, complexity, teams, then give a reason and press Apply Override. The reason is required and goes in the audit log. Try it on Aurora, then return to Portfolio Diagnosis to watch the proposal change.", go:{view:'intake', label:"Open Intake"}},
     {id:'ai', t:"Do I need AI or an API key?", kw:["ai","api","key","claude","generate","llm","model","cost"],
@@ -4892,6 +4897,125 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
     else if(action==='gd-demo-ask'){ gdStopSpeech(); UI.demo.paused = true; UI.view = 'guide'; render(); setTimeout(()=>{ const q = document.getElementById('gdQ'); if(q) q.focus(); }, 50); }
   }
 
+  /* ===== Rebalance Report: the rebalance record + Decision Check + the decision log in one page ===== */
+  function rrEvents(){ ensureRebalance(); return STATE.rebalance.events.filter(e=>!e.void && e.kind!=='replan').slice().sort((a,b)=>(b.date||'').localeCompare(a.date||'')); }
+  function rrFind(id){ return getProgram(id) || (STATE.intake||[]).find(i=>i.id===id) || null; }
+  function rrItem(id, name){
+    const p = rrFind(id);
+    if(!p) return {name: name||'(removed)', line:(name||'(removed)')+' (no longer in the data)'};
+    const sc = computeIntakeScore(p), k = tieKeys(p), pct = dgPct(p);
+    const bits = [];
+    bits.push(sc.scored ? 'score '+sc.score+'/23' : 'not scored');
+    if(k.dollars>0) bits.push(tieMoney(k.dollars));
+    if(pct!==null) bits.push(pct+'% of budget spent');
+    if(p.phase) bits.push(p.phase);
+    return {name:p.name, line:p.name+' ('+bits.join(', ')+')'};
+  }
+  function rrData(){
+    const evs = rrEvents();
+    let ev = evs.find(e=>e.id===UI.rrId) || evs[0] || null, preview = false;
+    if(!ev){
+      let d = null; try{ d = dgDiagnose(); }catch(e){}
+      if(d && d.swaps && d.swaps.length){
+        preview = true;
+        ev = {id:'preview', date:todayStr(), triggerDate:todayStr(), kind:'unplanned', trigger:'challenger', cause:'', approver:'', decision:'',
+          signals:d.swaps.map(w=>w.start.sigKey), stopped:d.swaps.map(w=>w.stop.p.id), stoppedNames:d.swaps.map(w=>w.stop.p.name),
+          started:d.swaps.map(w=>w.start.id), startedNames:d.swaps.map(w=>w.start.name), affectedTpms:[], reversed:null};
+      }
+    }
+    const S = STATE.rebalance.settings;
+    const out = {ev, preview, evs};
+    if(!ev) return out;
+    const sigKeys = (ev.signals||[]);
+    out.signals = sigKeys.map(k=>{ const live = rbSignals().find(s=>s.key===k); return live ? live.text : (RB_TRIGGERS[String(k).split(':')[0]] || k); });
+    out.stopped = (ev.stopped||[]).map((id,i)=>rrItem(id, (ev.stoppedNames||[])[i]));
+    out.started = (ev.started||[]).map((id,i)=>rrItem(id, (ev.startedNames||[])[i]));
+    out.review = addDays(ev.date, S.cooldownDays);
+    const D = STATE.decision;
+    out.dc = null;
+    if(D && D.items && D.items.length){
+      const c = dcCompute();
+      out.dc = {label:D.quarterLabel, isExample:D.isExample, decidedBy:D.decidedBy, usable:c.usable, fundedEffort:c.fundedEffort, over:c.over, remaining:c.remaining, nFunded:c.funded.length, nDeferred:c.deferred.length,
+        uncovered:c.goalStats.filter(s=>!s.n).map(s=>s.g.text), overrides:c.entries.filter(e=>e.override).map(e=>e.p.name+' ('+(e.it.call==='fund'?'funded':'deferred')+' by decision)')};
+    }
+    const names = out.stopped.concat(out.started).map(x=>x.name);
+    const from = addDays(ev.date, -30);
+    out.log = (STATE.auditLog||[]).filter(a=>{ const d = String(a.ts||'').slice(0,10); return d>=from && (names.indexOf(a.entity)>=0 || /rebalance|override|gate/i.test(a.action||'')); }).slice(-8);
+    return out;
+  }
+  function rrText(R){
+    const ev = R.ev, L = [];
+    L.push('REBALANCE REPORT'+(R.preview?' (PREVIEW: nothing is recorded)':''));
+    L.push('Prepared with PMO Agent Suite (prototype). Rules propose; a named person decides.');
+    L.push('');
+    L.push('1. THE DECISION');
+    L.push('Date: '+ev.date+'    Trigger: '+(RB_TRIGGERS[ev.trigger]||ev.trigger||'-')+'    Type: '+(ev.kind||'-'));
+    if(ev.cause) L.push('Cause: '+ev.cause+(ev.triggerDate?'    Trigger arose: '+ev.triggerDate+' ('+(ev.days||0)+' days to decide)':''));
+    L.push('Approved by: '+(ev.approver||'(not yet recorded)'));
+    L.push('Decision: '+(ev.decision||'(not yet written)'));
+    L.push('Stopped or paused ('+R.stopped.length+'):'); if(!R.stopped.length) L.push('- none'); R.stopped.forEach(x=>L.push('- '+x.line));
+    L.push('Brought in ('+R.started.length+'):'); if(!R.started.length) L.push('- none'); R.started.forEach(x=>L.push('- '+x.line));
+    if(ev.affectedTpms && ev.affectedTpms.length) L.push('TPMs affected: '+ev.affectedTpms.join(', '));
+    L.push('');
+    L.push('2. WHY: SIGNALS THAT FIRED');
+    if(!R.signals.length) L.push('- No signals were ticked on the record.'); R.signals.forEach(s=>L.push('- '+s));
+    L.push('');
+    L.push('3. GOALS AND CAPACITY (DECISION CHECK)');
+    if(!R.dc) L.push('- No Decision Check list on this device. Add goals, capacity and initiatives there to include a goal and capacity check.');
+    else {
+      L.push('List: '+(R.dc.label||'this quarter')+(R.dc.isExample?' (example data)':'')+(R.dc.decidedBy?'    Decided by: '+R.dc.decidedBy:''));
+      L.push('Usable capacity '+dcN(R.dc.usable)+' pts; funded '+dcN(R.dc.fundedEffort)+' pts ('+(R.dc.over>0?'OVER by '+dcN(R.dc.over):dcN(R.dc.remaining)+' left')+'); '+R.dc.nFunded+' funded, '+R.dc.nDeferred+' deferred.');
+      L.push('Goals with no funded initiative: '+(R.dc.uncovered.length?R.dc.uncovered.join('; '):'none'));
+      if(R.dc.overrides.length) L.push('Decisions that differ from the ranking: '+R.dc.overrides.join('; '));
+    }
+    L.push('');
+    L.push('4. DECISION LOG (from the Audit Log, 30 days before the decision on)');
+    if(!R.log.length) L.push('- No related entries.'); R.log.forEach(a=>L.push('- '+String(a.ts).slice(0,10)+' | '+a.actor+' | '+a.action+(a.reason?' | Reason: '+a.reason:'')));
+    L.push('');
+    L.push('5. REVIEW');
+    L.push('Review by '+R.review+(ev.reversed?'    This rebalance was later reversed.':'')+'. A recorded rebalance counts toward the quarter\u2019s limit before a full replan is advised.');
+    L.push('');
+    L.push('CAVEATS');
+    L.push('- Names are typed, not verified, and the log is kept in this browser; it is not tamper-proof.');
+    L.push('- Scores and dollar figures are the team\u2019s own entries. The hosted sample data is made up.');
+    return L.join('\n');
+  }
+  function renderRebalanceReport(){
+    const R = rrData();
+    if(!R.ev) return `<div class="pagehead"><h1>Rebalance Report</h1><p>One page that joins the rebalance record, the Decision Check and the decision log.</p></div>
+      <div class="card"><p style="font-size:13px;line-height:1.55;margin:0 0 10px;">There is nothing to report yet: no rebalance has been recorded on this device and the Portfolio Diagnosis has no swap to propose. Record one in the Quarterly Plan, or open the Portfolio Diagnosis on the sample data.</p>
+      <button class="btn" data-action="nav" data-view="diagnose">Open Portfolio Diagnosis</button></div>`;
+    const txt = rrText(R), ev = R.ev;
+    const sec = (t, body)=>`<div class="card" style="margin-bottom:12px;"><h3 style="margin:0 0 8px;font-size:14px;">${t}</h3>${body}</div>`;
+    const ul = a=>a.length ? '<ul style="margin:0;padding-left:18px;font-size:13px;line-height:1.6;">'+a.map(x=>'<li>'+escHtml(x)+'</li>').join('')+'</ul>' : '<div style="font-size:13px;color:var(--text-faint);">None.</div>';
+    const picker = R.evs.length>1 ? `<div style="margin-bottom:12px;font-size:12.5px;">Report on: ${R.evs.map(e=>`<button class="btn ${e.id===ev.id?'':'ghost'} small" data-action="rrp-pick" data-id="${e.id}">${escHtml(e.date)}</button>`).join(' ')}</div>` : '';
+    return `
+      <div class="pagehead"><h1>Rebalance Report</h1>
+        <p>The rebalance record, the Decision Check and the decision log on one page you can copy. Rules only; nothing leaves your browser.</p></div>
+      ${R.preview?`<div class="card" style="border-color:var(--amber);margin-bottom:12px;font-size:13px;line-height:1.5;"><strong style="color:var(--amber);">PREVIEW.</strong> Nothing has been recorded. This is built from the Portfolio Diagnosis\u2019s current proposal, so you can see the shape of the report. Take the proposal to the rebalance record in the Quarterly Plan, record it, and this page will show the decision itself.</div>`:''}
+      ${picker}
+      ${sec('1. The decision', `<div style="font-size:13px;line-height:1.6;">
+        <div><strong>Date</strong> ${escHtml(ev.date)} &nbsp; <strong>Trigger</strong> ${escHtml(RB_TRIGGERS[ev.trigger]||ev.trigger||'-')} &nbsp; <strong>Type</strong> ${escHtml(ev.kind||'-')}</div>
+        ${ev.cause?`<div><strong>Cause</strong> ${escHtml(ev.cause)}${ev.triggerDate?' &nbsp; <strong>Trigger arose</strong> '+escHtml(ev.triggerDate)+' ('+(ev.days||0)+' days to decide)':''}</div>`:''}
+        <div><strong>Approved by</strong> ${escHtml(ev.approver||'(not yet recorded)')}</div>
+        <div><strong>Decision</strong> ${escHtml(ev.decision||'(not yet written)')}</div>
+        <div style="margin-top:8px;"><strong>Stopped or paused (${R.stopped.length})</strong></div>${ul(R.stopped.map(x=>x.line))}
+        <div style="margin-top:8px;"><strong>Brought in (${R.started.length})</strong></div>${ul(R.started.map(x=>x.line))}
+        ${ev.affectedTpms&&ev.affectedTpms.length?`<div style="margin-top:8px;"><strong>TPMs affected</strong> ${escHtml(ev.affectedTpms.join(', '))}</div>`:''}</div>`)}
+      ${sec('2. Why: signals that fired', R.signals.length?ul(R.signals):'<div style="font-size:13px;color:var(--text-faint);">No signals were ticked on the record.</div>')}
+      ${sec('3. Goals and capacity (Decision Check)', R.dc ? `<div style="font-size:13px;line-height:1.6;">
+          <div>${escHtml(R.dc.label||'This quarter')}${R.dc.isExample?' <span class="tag">example data</span>':''}</div>
+          <div>Usable capacity ${dcN(R.dc.usable)} pts; funded ${dcN(R.dc.fundedEffort)} pts (${R.dc.over>0?'<strong style="color:var(--red);">over by '+dcN(R.dc.over)+'</strong>':dcN(R.dc.remaining)+' left'}); ${R.dc.nFunded} funded, ${R.dc.nDeferred} deferred.</div>
+          <div>Goals with no funded initiative: ${R.dc.uncovered.length?escHtml(R.dc.uncovered.join('; ')):'none'}</div>
+          ${R.dc.overrides.length?`<div>Decisions that differ from the ranking: ${escHtml(R.dc.overrides.join('; '))}</div>`:''}</div>`
+        : `<div style="font-size:13px;color:var(--text-faint);line-height:1.5;">No Decision Check list on this device, so there is no goal or capacity check here. <a href="#" data-action="nav" data-view="decide">Open Decision Check</a> to add goals, capacity and initiatives.</div>`)}
+      ${sec('4. Decision log', R.log.length ? '<table class="data" style="font-size:12px;width:100%;"><tbody>'+R.log.map(a=>`<tr><td style="white-space:nowrap;">${escHtml(String(a.ts).slice(0,10))}</td><td>${escHtml(a.actor)}</td><td>${escHtml(a.action)}${a.reason?'<div style="color:var(--text-faint);">Reason: '+escHtml(a.reason)+'</div>':''}</td></tr>`).join('')+'</tbody></table>' : '<div style="font-size:13px;color:var(--text-faint);">No related entries in the 30 days before the decision.</div>')}
+      ${sec('5. Review', `<div style="font-size:13px;line-height:1.6;">Review by ${escHtml(R.review)}${ev.reversed?' (this rebalance was later reversed)':''}.</div>`)}
+      <div class="card"><textarea id="rrTa" readonly style="width:100%;height:130px;font-family:var(--mono);font-size:11.5px;">${escHtml(txt)}</textarea>
+        <div style="margin-top:8px;display:flex;gap:10px;align-items:center;"><button class="btn" data-action="rrp-copy">Copy report</button><span id="rrMsg" style="font-size:12px;color:var(--text-faint);"></span></div>
+        <p style="font-size:11.5px;color:var(--text-faint);margin:8px 0 0;">Names are typed, not verified, and the log lives in this browser, so it is not tamper-proof. Scores and dollars are the team\u2019s own entries; the hosted sample data is made up.</p></div>`;
+  }
+
   function render(){
     trackDay();
     markVisited();
@@ -4911,6 +5035,7 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
     else if(UI.view==='decide') mainHtml = renderDecide();
     else if(UI.view==='diagnose') mainHtml = renderDiagnosis();
     else if(UI.view==='guide') mainHtml = renderGuide();
+    else if(UI.view==='report') mainHtml = renderRebalanceReport();
     else if(UI.view==='usage') mainHtml = renderUsage();
 
     app.innerHTML = `${renderRail()}<main>${mainHtml}<div class="footer-credit">${UI.lite ? 'Decision Check (prototype) \u00b7 rules only, your data stays in this browser \u00b7 built by Venkatesh Subramanyam' : 'PMO Agent Suite \u00b7 agents run on Claude \u00b7 built by Venkatesh Subramanyam'}</div></main>${renderTourOverlay()}`;
@@ -5177,6 +5302,8 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
     if(action.indexOf('dck-')===0 || action==='usage-copy'){ dcAction(action, el); return; }
     if(action==='dg-propose'){ dgPropose(); return; }
     if(action.indexOf('gd-')===0){ gdAction(action, el); return; }
+    if(action==='rrp-pick'){ UI.rrId = el.dataset.id; render(); return; }
+    if(action==='rrp-copy'){ const R = rrData(); if(R.ev) dcCopyText(rrText(R), 'rrTa', 'rrMsg'); return; }
     if(action==='nav'){ UI.view = el.dataset.view; UI.programId=null; render(); }
     else if(action==='toggle-layer'){ const p=rigorEntity(el.dataset.id); const r=getRigor(p); const before=rigorSnap(p); const l=el.dataset.layer; r.layers = r.layers.includes(l) ? r.layers.filter(x=>x!==l) : r.layers.concat([l]); audit({type:(getProgram(p.id)?'program':'intake'), entityId:p.id, entity:p.name, action:'Rigor input changed: stack layers', before, after:rigorSnap(p)}); saveState(); render(); }
     else if(action==='revert-rigor'){ const p=rigorEntity(el.dataset.id); const before=rigorSnap(p); getRigor(p).override=null; audit({type:(getProgram(p.id)?'program':'intake'), entityId:p.id, entity:p.name, action:'Rigor override reverted to meter', before, after:rigorSnap(p)}); saveState(); render(); }

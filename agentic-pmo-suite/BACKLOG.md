@@ -46,6 +46,7 @@ Work in progress. Source: CPO feedback on the hosted demo, plus open design deci
 |---|------|--------|
 | G1 | Bi-weekly views | Open |
 | G2 | Executive override | Open |
+| H2 | Rebalance Report: one page joining the rebalance record, Decision Check and decision log, with a copy button and a marked preview before anything is recorded | Done (prototype). Whether smaller companies want it is untested |
 | H1 | Onboarding: Ask the Guide (22 fixed topics, rules only) and a narrated demo with browser voice and captions | Done (prototype). Not a recorded video; the voice depends on the viewer's browser |
 
 Keep in sync: README, the one-page docs and the in-app roadmap (about 61%; do not inflate).
