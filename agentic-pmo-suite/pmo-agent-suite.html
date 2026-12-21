@@ -2082,6 +2082,7 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
       audit: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M6 3h9l4 4v14H6z"/><path d="M9 12h7M9 16h7M9 8h3"/></svg>',
       rigor: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 16a8 8 0 0 1 16 0"/><path d="M12 16l4-5"/><circle cx="12" cy="16" r="1.2"/></svg>',
       quarter: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/></svg>',
+      guide: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 5h16v11H9l-5 4z"/></svg>',
       diagnose: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5M8 11h6M11 8v6"/></svg>',
       decide: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M5 12l4 4 10-10"/><rect x="3" y="3" width="18" height="18" rx="3"/></svg>',
       usage: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 20h16M7 20V10M12 20V4M17 20v-7"/></svg>',
@@ -2094,6 +2095,7 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
   function renderRail(){
     const full = [
       {key:'start', label:'Getting Started'},
+      {key:'guide', label:'Ask the Guide'},
       {key:'diagnose', label:'Portfolio Diagnosis'},
       {key:'rigor', label:'Rigor Meter'},
       {key:'quarter', label:'Quarterly Plan' + (rbCount() ? ' ('+rbCount()+')' : '')},
@@ -3806,7 +3808,7 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
   const PFMO_FUNCTION_MAP = [
     {fn:'Strategic Alignment & Governance', owns:"Ensures every active investment ties back to the org's real strategic objectives, not just the loudest request.", status:'Built', proto:"OKR tie is a hard gate in scoring; a rule-based check flags when a program's stated OKR doesn't match the metrics it's actually tracking. A Quarterly Plan commits a funded set per business line as a versioned baseline, approved by that line's top product leader and top engineering leader from a named leadership roster (the roster is a prerequisite). No login, so approvers are not verified."},
     {fn:'Demand & Intake Management', owns:'Captures new work requests in a consistent format and triages them before they compete for resources.', status:'Built', proto:'Structured intake form; an Intake Agent drafts the problem statement, checks value-prop quality, assesses OKR fit. Voice/transcript capture included. A rule-based word-match check flags possible overlap with existing programs and other requests for a person to review.'},
-    {fn:'Prioritization & Selection', owns:'Ranks competing investments against a defensible, repeatable method instead of politics or recency.', status:'Built', proto:'Fixed rubric (OKR gate, size, team spread, complexity, 9-pt value score), with equally-weighted tracks for revenue-generating vs. reliability/infra work. Equal scores are ordered by likely business value (dollar value, value per size point, then risk and end date), with the reason shown, and programs within 2 points of the maximum are spread by dollar value (up to +2 ranking points) so the cap does not hide differences. A free, rules-only Decision Check mode (goals, capacity, ranking, one-page memo) runs the same rubric on a team\u2019s own list. A cut-line what-if shows what funding more or fewer programs frees and costs, and a rule-based rebalance meter flags when a stronger request, drift, cost trend or other signal suggests a rebalance; a person decides, with a recorded cause. A rules-only Portfolio Diagnosis lists the programs to focus on first and proposes at most 3 stops and 3 starts, which a named approver must record.'},
+    {fn:'Prioritization & Selection', owns:'Ranks competing investments against a defensible, repeatable method instead of politics or recency.', status:'Built', proto:'Fixed rubric (OKR gate, size, team spread, complexity, 9-pt value score), with equally-weighted tracks for revenue-generating vs. reliability/infra work. Equal scores are ordered by likely business value (dollar value, value per size point, then risk and end date), with the reason shown, and programs within 2 points of the maximum are spread by dollar value (up to +2 ranking points) so the cap does not hide differences. A free, rules-only Decision Check mode (goals, capacity, ranking, one-page memo) runs the same rubric on a team\u2019s own list. A cut-line what-if shows what funding more or fewer programs frees and costs, and a rule-based rebalance meter flags when a stronger request, drift, cost trend or other signal suggests a rebalance; a person decides, with a recorded cause. An in-app Ask the Guide answers onboarding questions from fixed topics and plays a narrated demo using the browser\u2019s own voice (no AI call). A rules-only Portfolio Diagnosis lists the programs to focus on first and proposes at most 3 stops and 3 starts, which a named approver must record.'},
     {fn:'Program Artifact Standards', owns:'Defines and enforces a consistent shape for charters, plans, status reports, etc. across every program.', status:'Built', proto:'Seven agents (Charter, Plan, Status, Risk Register, Dependency Tracker, OKR Report, Landing Page), each against a fixed template, grounded in shared context.'},
     {fn:'Resource & Capacity Management', owns:'Tracks who/what is allocated where, and prevents silent over-commitment of scarce delivery capacity.', status:'Partial', proto:"Allocations above 80% of a TPM's capacity trigger a warning and need explicit confirmation (a hard block is not built; confirmed exceptions are logged). A month-by-month TPM heat map with a next-available date is built from program dates. An exploration reserve (up to 10% of capped capacity) is a planning guideline that warns, not blocks. Engineering and budget capacity aren't modeled."},
     {fn:'Risk, Issue & Knowledge Management', owns:'Surfaces and mitigates risk, and carries lessons from past programs forward instead of relearning them.', status:'Partial', proto:'Per-program risk register plus a seeded pattern library matched from prior programs \u2014 not yet fed by a live, closed-loop post-mortem process.'},
@@ -4214,6 +4216,7 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
         </div>
         <div style="display:flex;gap:10px;margin-top:14px;flex-wrap:wrap;">
           <button class="btn" data-action="nav" data-view="diagnose">Start with the Portfolio Diagnosis</button>
+          <button class="btn ghost" data-action="nav" data-view="guide">New here? Ask the Guide or play the narrated demo</button>
           <button class="btn ghost" data-action="start-tour">Take the 2-minute tour</button>
           <button class="btn ghost" data-action="nav" data-view="tracker">Go to the Portfolio Tracker</button>
           <a class="btn ghost" style="text-decoration:none;display:inline-block;" href="https://github.com/VjRa03An/automation-agents/blob/main/agentic-pmo-suite/Agentic-PMO-Suite-Quick-Start.pdf" target="_blank" rel="noopener noreferrer">Quick Start (PDF) \u2197</a>
@@ -4702,6 +4705,193 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
     UI.rbRecError = null; UI.view = 'quarter'; render();
   }
 
+  /* ===== Onboarding Guide: ask questions (fixed topics, no AI call) and a narrated demo ===== */
+  const GD_KB = [
+    {id:'what', t:"What is this?", kw:["purpose","overview","prototype","suite","one job","what is this","what does this do","what is the suite"],
+     a:"The PMO Agent Suite is a work-in-progress prototype. Its one job is to diagnose a portfolio: which programs to focus on first, and whether to swap a weak in-flight program for a stronger waiting one. Fixed rules do the diagnosis, agents draft the paperwork, and a named person decides. Everything you see is sample data.", go:{view:'diagnose', label:"Open Portfolio Diagnosis"}},
+    {id:'start', t:"Where do I start?", kw:["start","begin","first","new here","onboard","getting started","where"],
+     a:"Open Portfolio Diagnosis, read Where we stand and Focus first, then look at the proposed swap. The Quick Start guide has eight steps with what you should see at each. You can also press Play the narrated demo on this page.", go:{view:'diagnose', label:"Open Portfolio Diagnosis"}},
+    {id:'diag', t:"How does the Portfolio Diagnosis work?", kw:["diagnosis","diagnose","focus","focus first","rebalance proposal","swap","propose"],
+     a:"It ranks in-flight programs by attention needed: red status counts 3, amber counts 1, and each open signal (cost trend, schedule drift, a held gate and similar) adds 2. Ties go to the larger dollar value. It then proposes at most 3 stops and 3 starts. A waiting program or request only qualifies if it beats an in-flight program by at least 3 score points, and it is paired with the weakest in-flight program. No AI is used.", go:{view:'diagnose', label:"Open Portfolio Diagnosis"}},
+    {id:'swapwhy', t:"Why was this program proposed to stop or start?", kw:["why stop","why start","why this","beacon","nova","aurora","pair","paired","weakest"],
+     a:"A start is proposed when its score beats an in-flight program by at least 3 points. The in-flight program it replaces is the weakest one not already used. Each row shows both scores, the gap, the dollars and what to weigh, such as how much of the budget is already spent. A start that is blocked by another program is flagged as such.", go:{view:'diagnose', label:"See the proposed swap"}},
+    {id:'gate', t:"Why is a held program never proposed as a start?", kw:["gate","held","helix","stage gate","not proposed","not ready"],
+     a:"A program held at a stage gate is not ready to start, even if it scores higher than an in-flight program. It is listed as Not proposed as a start, and also flagged as a candidate to rescope or stop, with no replacement proposed.", go:{view:'programs', label:"Open Programs"}},
+    {id:'score', t:"How is a request scored?", kw:["score","scoring","23","points","rubric","how scored","threshold","12"],
+     a:"Out of 23: size (up to 5), team spread (up to 5), global teams (2), complexity (2) and business value (up to 9). A request that is not tied to an OKR scores 0. Only requests scoring 12 or more get a TPM allocation recommendation. The score is plain arithmetic you can inspect, and a PMO leader can override it with a recorded reason.", go:{view:'intake', label:"Open Intake"}},
+    {id:'tie', t:"What happens when two programs tie?", kw:["tie","tied","tiebreak","tiebreaker","equal","same score","spread","bonus"],
+     a:"Equal scores are ordered by dollar value, then value per size point, then risk (red first), then the earlier end date, then portfolio order. The reason is shown under the name. Programs within 2 points of the top score are also spread by dollar value, up to +2 ranking points, so the 23 point cap does not hide differences.", go:{view:'priority', label:"Open Priority Ranking"}},
+    {id:'rigor', t:"What is the Rigor Meter?", kw:["rigor","meter","process level","how much process","light","heavy","slider"],
+     a:"It sets how much process each program deserves, from light to high rigor, based on complexity, integration, the parts of the stack touched and release type. The recommended process (gates, steering cadence, RAID log) changes with the level. Move the slider to override it; the override is badged and can be reverted.", go:{view:'rigor', label:"Open Rigor Meter"}},
+    {id:'cut', t:"What is the cut line?", kw:["cut line","cutline","cut","capacity","fund","what if","fewer programs"],
+     a:"In Priority Ranking you can move the cut line to see what funding more or fewer programs frees and costs. Programs below the threshold are shown as candidates to shrink or cut. It is a what-if; it changes nothing by itself.", go:{view:'priority', label:"Open Priority Ranking"}},
+    {id:'record', t:"How do I record a rebalance?", kw:["record","approve","approver","quarterly plan","rebalance record","commit","both leaders"],
+     a:"Press Take this to the rebalance record on the Diagnosis page. In the Quarterly Plan, tick what stops and what starts, name the approver and write the decision, then record it. Nothing changes until that is done. A quarterly commit needs both the top product leader and the top engineering leader.", go:{view:'quarter', label:"Open Quarterly Plan"}},
+    {id:'override', t:"How do I score a request by hand?", kw:["override","manual","by hand","set score","aurora","unscored","not scored","apply override"],
+     a:"Open Intake, click the request, and use PMO Override: choose OKR tie, size, complexity, teams, then give a reason and press Apply Override. The reason is required and goes in the audit log. Try it on Aurora, then return to Portfolio Diagnosis to watch the proposal change.", go:{view:'intake', label:"Open Intake"}},
+    {id:'ai', t:"Do I need AI or an API key?", kw:["ai","api","key","claude","generate","llm","model","cost"],
+     a:"The scoring, diagnosis, ranking, rebalance rules, Decision Check and this guide are rules only: no AI calls and no cost. The Generate with AI buttons (charters, plans, status reports and so on) need the Claude API and only run inside Claude. The hosted copy shows pre-generated sample outputs, labeled as samples.", go:{view:'programs', label:"Open Programs"}},
+    {id:'data', t:"Where is my data stored?", kw:["data","store","stored","privacy","private","save","saved","browser","server","share","sharing"],
+     a:"In your own browser on this device. Nothing is sent anywhere, there is no shared database and no login. That also means two people do not see each other's changes, and clearing browser data clears yours.", go:{view:'usage', label:"Open Usage"}},
+    {id:'login', t:"Is there a login or user accounts?", kw:["login","log in","user","users","account","name","acting as","who"],
+     a:"No. Type your name in Acting as in the sidebar and it is put on your decisions in the audit log. The name is self-declared and the log is not tamper-proof; real sign-in and role enforcement are on the roadmap, not built.", go:{view:'audit', label:"Open Audit Log"}},
+    {id:'own', t:"Can I use it on my own portfolio?", kw:["own","my portfolio","my list","my data","real","real data","use it","try it","decision check","free"],
+     a:"For a quick check on your own list, use Decision Check: goals, capacity and candidate initiatives in, a ranking, cut line, goal check and one-page memo out. It is rules only and stays in your browser. For the full suite, you would be typing programs in by hand; there are no Jira, Confluence or finance connections yet.", go:{view:'decide', label:"Open Decision Check"}},
+    {id:'jira', t:"Does it connect to Jira, Confluence or finance systems?", kw:["jira","confluence","integration","integrations","connect","sync","import","excel","csv","sap","workday"],
+     a:"Not yet. The Jira and Confluence screens are mockups, and there is no import. Integrations are on the backlog and would come after the pilot shows the diagnosis is useful.", go:{view:'roadmap', label:"Open Roadmap"}},
+    {id:'built', t:"What is built and what is not?", kw:["built","not built","roadmap","status","complete","finished","ready","production","61","limits","limitations"],
+     a:"About 61 percent of a full enterprise PMO function is covered, with 4 of the 14 functions fully built, and it is not production ready. The Roadmap and Scope tab lists each function, what is built and what is not. Known limits: no login, no shared data, no live integrations, fixed scoring weights, and self-reported dollar figures.", go:{view:'roadmap', label:"Open Roadmap"}},
+    {id:'audit', t:"How are decisions logged?", kw:["audit","log","trail","history","who approved","accountability","tamper"],
+     a:"Approvals, rejections, gate decisions, overrides and rebalance records are written to the Audit Log with the Acting as name, the time and the reason. It is stored in your browser, so it is a working trail, not a tamper-proof record.", go:{view:'audit', label:"Open Audit Log"}},
+    {id:'gatememo', t:"What does a stage gate do?", kw:["stage gate","readiness","memo","gate decision","charter","risk register","atlas","program workspace"],
+     a:"Open a program to see its charter, plan, status report, risk register and more. Atlas ships with pre-generated samples so you can see what the agents draft. A stage gate gets an advisory readiness memo, but a named approver makes the decision and gives a rationale.", go:{view:'programs', label:"Open Programs"}},
+    {id:'reset', t:"How do I reset the sample data?", kw:["reset","clear","start over","restore","sample data","blank","wipe","undo"],
+     a:"Everything lives in your browser, so clearing this site's data in your browser settings restores the sample data on the next visit. In Decision Check, Start blank clears the example list. There is no undo for a recorded decision, but it stays visible in the audit log.", go:{view:'decide', label:"Open Decision Check"}},
+    {id:'usage', t:"Can the author see how many people use it?", kw:["usage","analytics","count","tracking","telemetry","active users","metrics"],
+     a:"No. Nothing is sent anywhere, so usage cannot be counted automatically. The Usage page shows this device's own counts and builds a summary you can copy and send if you choose.", go:{view:'usage', label:"Open Usage"}},
+    {id:'feedback', t:"How do I give feedback?", kw:["feedback","suggest","bug","issue","contact","comment","improve","report"],
+     a:"Send it to whoever shared this link with you. Notes on what the diagnosis got wrong or missed on your own kind of portfolio are the most useful.", go:null}
+  ];
+  const GD_CHIPS = ["Where do I start?", "How does the Portfolio Diagnosis work?", "How is a request scored?", "Do I need AI or an API key?", "Where is my data stored?", "What is built and what is not?"];
+
+  function gdAnswer(q){
+    const text = ' '+String(q||'').toLowerCase().replace(/[^a-z0-9 ]+/g,' ').replace(/\s+/g,' ')+' ';
+    if(text.trim().length<2) return null;
+    const scored = GD_KB.map(e=>{
+      let s = 0;
+      e.kw.forEach(k=>{ if(text.indexOf(' '+k+' ')>=0) s += 3 + k.split(' ').length; else if(k.length>3 && text.indexOf(k)>=0) s += 2; });
+      if(text.trim()===e.t.toLowerCase().replace(/[^a-z0-9 ]+/g,' ').replace(/\s+/g,' ').trim()) s += 20;
+      return {e, s};
+    }).filter(x=>x.s>0).sort((a,b)=>b.s-a.s);
+    return scored.length ? {best:scored[0].e, more:scored.slice(1,3).map(x=>x.e)} : {best:null, more:[]};
+  }
+
+  function gdAsk(q){
+    q = String(q||'').trim(); if(!q) return;
+    UI.gd = UI.gd || {log:[]};
+    const r = gdAnswer(q);
+    UI.gd.log.push({q, r});
+    if(UI.gd.log.length>12) UI.gd.log.shift();
+    render();
+  }
+
+  function renderGuide(){
+    UI.gd = UI.gd || {log:[]};
+    const log = UI.gd.log.slice().reverse();
+    const ans = log.map(x=>{
+      if(x.r && x.r.best){
+        const e = x.r.best;
+        return `<div class="card" style="margin-bottom:10px;"><div style="font-size:11.5px;color:var(--text-faint);margin-bottom:4px;">You asked: ${escHtml(x.q)}</div>
+          <div style="font-weight:600;margin-bottom:4px;">${escHtml(e.t)}</div>
+          <div style="font-size:13px;line-height:1.55;">${escHtml(e.a)}</div>
+          <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+            ${e.go?`<button class="btn small" data-action="gd-go" data-view="${e.go.view}">${escHtml(e.go.label)}</button>`:''}
+            ${x.r.more.length?`<span style="font-size:11.5px;color:var(--text-faint);">Related:</span>`+x.r.more.map(m=>`<button class="btn ghost small" data-action="gd-chip" data-q="${escHtml(m.t)}">${escHtml(m.t)}</button>`).join(''):''}
+          </div></div>`;
+      }
+      return `<div class="card" style="margin-bottom:10px;"><div style="font-size:11.5px;color:var(--text-faint);margin-bottom:4px;">You asked: ${escHtml(x.q)}</div>
+        <div style="font-size:13px;line-height:1.55;">I do not have an answer for that. I only answer from a fixed set of topics, and I would rather say so than guess. Try one of these, or send the question to whoever shared this link.</div>
+        <div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap;">${GD_KB.slice(0,8).map(m=>`<button class="btn ghost small" data-action="gd-chip" data-q="${escHtml(m.t)}">${escHtml(m.t)}</button>`).join('')}</div></div>`;
+    }).join('');
+    const voiceOk = typeof window.speechSynthesis !== 'undefined';
+    return `
+      <div class="pagehead"><h1>Ask the Guide</h1>
+        <p>Questions about how to use this prototype. It answers from ${GD_KB.length} fixed topics written by the author. It is rules only: no AI call, nothing leaves your browser. If it does not know, it says so.</p></div>
+      <div class="card" style="margin-bottom:14px;">
+        <h3 style="margin:0 0 6px;font-size:14px;">Narrated demo</h3>
+        <p style="font-size:13px;color:var(--text-muted);margin:0 0 10px;line-height:1.5;">About 4 minutes. It walks the screens in order with a spoken voice-over and captions, using the sample data. ${voiceOk?'The voice is your browser\u2019s built-in voice, so it will sound different on different devices.':'Your browser has no built-in voice, so it will show captions only.'} You can pause, step back or stop at any time, and ask a question here whenever you like.</p>
+        <button class="btn" data-action="gd-demo-start">Play the narrated demo</button>
+        <button class="btn ghost" style="margin-left:8px;" data-action="gd-demo-start-mute">Captions only</button>
+      </div>
+      <div class="card" style="margin-bottom:14px;">
+        <label for="gdQ" style="font-weight:600;">Ask a question</label>
+        <div style="display:flex;gap:8px;margin-top:6px;"><input id="gdQ" placeholder="For example: why was Beacon proposed to stop?" style="flex:1;" autocomplete="off"><button class="btn" data-action="gd-ask">Ask</button></div>
+        <div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap;">${GD_CHIPS.map(c=>`<button class="btn ghost small" data-action="gd-chip" data-q="${escHtml(c)}">${escHtml(c)}</button>`).join('')}</div>
+      </div>
+      ${ans}
+      <p style="font-size:12px;color:var(--text-faint);">Questions it could not answer are not recorded or sent anywhere. Tell whoever shared this link what was missing.</p>`;
+  }
+
+  /* narrated demo */
+  const GD_STEPS = [
+    {view:'start', text:"Welcome. This is the PMO Agent Suite, a work in progress prototype. Everything you will see is sample data, and your changes stay in your browser. It does one job: it reads a portfolio, says which programs to focus on, and says whether to swap a weak in-flight program for a stronger waiting one. Rules do the diagnosis. A named person makes every decision."},
+    {view:'diagnose', text:"This is the Portfolio Diagnosis. At the top, where we stand: how many programs are in flight, how many are red or amber, and how many open signals the rules found. Below it, Focus first. Programs are ordered by attention needed: red counts three, amber counts one, and every open signal adds two. Each row gives the reasons, so you can disagree with them."},
+    {view:'diagnose', scroll:'swap', text:"Next, the proposed swap. A waiting program or request only qualifies if it beats an in-flight program by at least three score points. It is paired with the weakest in-flight program, and the page shows both scores, the gap, the dollars, and what to weigh before stopping anything. At most three stops and three starts are ever proposed. A program held at a stage gate is never proposed as a start."},
+    {view:'quarter', act:'propose', text:"Pressing take this to the rebalance record opens the Quarterly Plan with the stop and the start already ticked, and the decision text drafted. Nothing has been recorded. A named approver has to enter their name, edit the decision, and record it. That is the point: the rules propose, people decide."},
+    {view:'rigor', text:"The Rigor Meter answers a different question: how much process does each program deserve. It scores complexity, integration, the parts of the stack touched, and release type, and recommends light, medium or high rigor with the matching gates and reporting. You can move the slider to override it; the override is badged and can be reverted."},
+    {view:'priority', text:"Priority Ranking orders every program and request with one fixed rubric, out of twenty three points. When scores tie, dollar value breaks the tie, and the reason is shown under the name. The cut line lets you ask what happens if we fund more or fewer programs, and what that frees or costs. It is a what-if, and it changes nothing by itself."},
+    {view:'intake', text:"New requests land in Intake. The score is plain arithmetic you can inspect. Some requests, like this one, arrive unscored. A PMO leader can score it by hand with the PMO Override, give a required reason, and then watch the Portfolio Diagnosis respond. The reason goes into the audit log."},
+    {view:'programs', text:"Open a program to see what the agents draft: charter, plan, status report, risk register, and more. The Atlas program ships with pre-generated samples, labeled as samples, because those buttons need the Claude API and only run inside Claude. Stage gates get an advisory readiness memo, but a named approver decides."},
+    {view:'decide', text:"If you want to try this on your own list, use Decision Check. Enter your goals, your capacity and your candidate initiatives. It ranks them, draws the cut line, flags goals with nothing funded, and writes a one page decision memo. It is rules only, and the data stays in your browser."},
+    {view:'audit', text:"Every approval, override and rebalance is written to the audit log with the acting name, the time and the reason. To be clear about limits: there is no login yet, the name is self declared, and the log is not tamper proof."},
+    {view:'roadmap', text:"Finally, the roadmap and scope page says honestly what is built and what is not. About sixty one percent of a full PMO function is covered, and it is not production ready. That is the end of the demo. Use Ask the Guide for questions, and tell whoever shared this link what the diagnosis got wrong on your kind of portfolio. Thank you."}
+  ];
+  let gdTimer = null, gdToken = 0;
+
+  function gdStopSpeech(){ gdToken++; if(gdTimer){ clearTimeout(gdTimer); gdTimer=null; } try{ if(window.speechSynthesis) window.speechSynthesis.cancel(); }catch(e){} }
+  function gdPickVoice(){
+    try{
+      const vs = window.speechSynthesis.getVoices() || [];
+      return vs.find(v=>/^en(-|_)US/i.test(v.lang) && /natural|premium|enhanced|google|samantha|aria|jenny/i.test(v.name)) || vs.find(v=>/^en/i.test(v.lang)) || null;
+    }catch(e){ return null; }
+  }
+  function gdPlay(i){
+    gdStopSpeech();
+    const D = UI.demo; if(!D) return;
+    i = Math.max(0, Math.min(GD_STEPS.length-1, i));
+    D.step = i; D.paused = false;
+    const s = GD_STEPS[i];
+    UI.view = s.view; UI.programId = null; UI.lite = false;
+    if(s.act==='propose'){ try{ const d = dgDiagnose(); if(d.swaps.length) dgPropose(); }catch(e){} UI.view = 'quarter'; }
+    render();
+    if(s.scroll){ setTimeout(()=>{ const el = document.querySelector('main table'); if(el) el.scrollIntoView({block:'center'}); }, 80); }
+    else { const m = document.querySelector('main'); if(m) m.scrollTop = 0; window.scrollTo(0,0); }
+    const myTok = gdToken;
+    const next = ()=>{ if(myTok!==gdToken || !UI.demo || UI.demo.paused) return; if(i>=GD_STEPS.length-1){ gdEnd(true); } else gdPlay(i+1); };
+    if(D.voice && window.speechSynthesis && typeof SpeechSynthesisUtterance!=='undefined'){
+      try{
+        const u = new SpeechSynthesisUtterance(s.text); u.rate = 0.97; u.lang = 'en-US';
+        const v = gdPickVoice(); if(v) u.voice = v;
+        u.onend = ()=>{ if(myTok!==gdToken) return; if(gdTimer) clearTimeout(gdTimer); gdTimer = setTimeout(next, 1200); };
+        u.onerror = ()=>{ if(myTok===gdToken) gdTimer = setTimeout(next, Math.max(5000, s.text.split(' ').length*380)); };
+        window.speechSynthesis.speak(u);
+        gdTimer = setTimeout(next, Math.max(9000, s.text.split(' ').length*750));
+        return;
+      }catch(e){}
+    }
+    gdTimer = setTimeout(next, Math.max(6000, s.text.split(' ').length*420));
+  }
+  function gdEnd(finished){ gdStopSpeech(); UI.demo = null; if(finished){ UI.view = 'guide'; } render(); }
+  function renderDemoBar(){
+    const D = UI.demo; if(!D) return '';
+    const s = GD_STEPS[D.step];
+    return `<div style="position:fixed;left:50%;bottom:16px;transform:translateX(-50%);width:min(760px,94vw);background:var(--surface);border:1px solid var(--accent);border-radius:12px;padding:14px 16px;box-shadow:0 12px 40px rgba(0,0,0,0.5);z-index:60;">
+      <div style="font-size:11px;letter-spacing:.05em;color:var(--accent);font-weight:700;margin-bottom:6px;">NARRATED DEMO \u00b7 ${D.step+1} OF ${GD_STEPS.length} \u00b7 SAMPLE DATA ${D.voice?'\u00b7 VOICE ON':'\u00b7 CAPTIONS ONLY'}</div>
+      <div style="font-size:13.5px;line-height:1.55;">${escHtml(s.text)}</div>
+      <div style="margin-top:10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+        <button class="btn ghost small" data-action="gd-demo-back">Back</button>
+        <button class="btn small" data-action="gd-demo-pause">${D.paused?'Resume':'Pause'}</button>
+        <button class="btn ghost small" data-action="gd-demo-next">Next</button>
+        <span style="flex:1;"></span>
+        <button class="btn ghost small" data-action="gd-demo-ask">Ask a question</button>
+        <button class="btn ghost small" data-action="gd-demo-stop">Stop</button>
+      </div></div>`;
+  }
+  function gdAction(action, el){
+    if(action==='gd-ask'){ const q = document.getElementById('gdQ'); gdAsk(q?q.value:''); return; }
+    if(action==='gd-chip'){ gdAsk(el.dataset.q); return; }
+    if(action==='gd-go'){ if(UI.demo) gdEnd(false); UI.view = el.dataset.view; UI.programId = null; render(); return; }
+    if(action==='gd-demo-start' || action==='gd-demo-start-mute'){ UI.demo = {step:0, voice: action==='gd-demo-start' && !!window.speechSynthesis, paused:false}; gdPlay(0); return; }
+    if(!UI.demo) return;
+    if(action==='gd-demo-next') gdPlay(UI.demo.step+1);
+    else if(action==='gd-demo-back') gdPlay(UI.demo.step-1);
+    else if(action==='gd-demo-pause'){
+      if(UI.demo.paused){ gdPlay(UI.demo.step); } else { UI.demo.paused = true; gdStopSpeech(); render(); }
+    }
+    else if(action==='gd-demo-stop') gdEnd(false);
+    else if(action==='gd-demo-ask'){ gdStopSpeech(); UI.demo.paused = true; UI.view = 'guide'; render(); setTimeout(()=>{ const q = document.getElementById('gdQ'); if(q) q.focus(); }, 50); }
+  }
+
   function render(){
     trackDay();
     markVisited();
@@ -4720,9 +4910,12 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
     else if(UI.view==='quarter') mainHtml = renderQuarterly();
     else if(UI.view==='decide') mainHtml = renderDecide();
     else if(UI.view==='diagnose') mainHtml = renderDiagnosis();
+    else if(UI.view==='guide') mainHtml = renderGuide();
     else if(UI.view==='usage') mainHtml = renderUsage();
 
     app.innerHTML = `${renderRail()}<main>${mainHtml}<div class="footer-credit">${UI.lite ? 'Decision Check (prototype) \u00b7 rules only, your data stays in this browser \u00b7 built by Venkatesh Subramanyam' : 'PMO Agent Suite \u00b7 agents run on Claude \u00b7 built by Venkatesh Subramanyam'}</div></main>${renderTourOverlay()}`;
+    app.insertAdjacentHTML('beforeend', renderDemoBar());
+    if(UI.demo){ const mm = app.querySelector('main'); if(mm) mm.style.paddingBottom = '230px'; }
     attachFormHandlers();
   }
 
@@ -4973,12 +5166,17 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
     });
   }
 
+  document.getElementById('app').addEventListener('keydown', function(e){
+    if(e.key==='Enter' && e.target && e.target.id==='gdQ'){ e.preventDefault(); gdAsk(e.target.value); }
+  });
+
   document.getElementById('app').addEventListener('click', function(e){
     const el = e.target.closest('[data-action]');
     if(!el) return;
     const action = el.dataset.action;
     if(action.indexOf('dck-')===0 || action==='usage-copy'){ dcAction(action, el); return; }
     if(action==='dg-propose'){ dgPropose(); return; }
+    if(action.indexOf('gd-')===0){ gdAction(action, el); return; }
     if(action==='nav'){ UI.view = el.dataset.view; UI.programId=null; render(); }
     else if(action==='toggle-layer'){ const p=rigorEntity(el.dataset.id); const r=getRigor(p); const before=rigorSnap(p); const l=el.dataset.layer; r.layers = r.layers.includes(l) ? r.layers.filter(x=>x!==l) : r.layers.concat([l]); audit({type:(getProgram(p.id)?'program':'intake'), entityId:p.id, entity:p.name, action:'Rigor input changed: stack layers', before, after:rigorSnap(p)}); saveState(); render(); }
     else if(action==='revert-rigor'){ const p=rigorEntity(el.dataset.id); const before=rigorSnap(p); getRigor(p).override=null; audit({type:(getProgram(p.id)?'program':'intake'), entityId:p.id, entity:p.name, action:'Rigor override reverted to meter', before, after:rigorSnap(p)}); saveState(); render(); }
