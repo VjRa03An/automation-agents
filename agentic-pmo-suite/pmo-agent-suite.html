@@ -2082,6 +2082,7 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
       audit: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M6 3h9l4 4v14H6z"/><path d="M9 12h7M9 16h7M9 8h3"/></svg>',
       rigor: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 16a8 8 0 0 1 16 0"/><path d="M12 16l4-5"/><circle cx="12" cy="16" r="1.2"/></svg>',
       quarter: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/></svg>',
+      diagnose: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5M8 11h6M11 8v6"/></svg>',
       decide: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M5 12l4 4 10-10"/><rect x="3" y="3" width="18" height="18" rx="3"/></svg>',
       usage: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 20h16M7 20V10M12 20V4M17 20v-7"/></svg>',
       start: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="9"/><path d="M10 8l6 4-6 4z"/></svg>',
@@ -2093,6 +2094,7 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
   function renderRail(){
     const full = [
       {key:'start', label:'Getting Started'},
+      {key:'diagnose', label:'Portfolio Diagnosis'},
       {key:'rigor', label:'Rigor Meter'},
       {key:'quarter', label:'Quarterly Plan' + (rbCount() ? ' ('+rbCount()+')' : '')},
       {key:'tracker', label:'Portfolio Tracker'},
@@ -2486,6 +2488,23 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
     if(helix && helix.endDate==='2026-08') helix.endDate = '2026-12';
     // The two earlier "Sample Project" placeholders were unscored and cluttered the ranking: remove them, but only
     // while they are still untouched (never scored), so anything a person has worked on is kept.
+    // One small, low-value in-flight sample program, so the Portfolio Diagnosis has a weaker in-flight program to compare
+    // against waiting work. It is sample data like the rest.
+    if(!STATE.beaconSeeded){
+      STATE.beaconSeeded = true;
+      if(!byName('Beacon') && STATE.tpms && STATE.tpms.length){
+        const t = STATE.tpms.find(x=>x.name==='PR') || STATE.tpms[0];
+        STATE.programs.push({id:uid('prg'), name:'Beacon Internal Reporting Refresh', sponsor:'Head of Operations', objective:'Refresh the weekly internal reporting dashboards used by the operations team.',
+          phase:'Execution', status:'green', budget:'$400K', startDate:'2026-07', endDate:'2027-02', tpmAllocations:[{tpmId:t.id, pct:15}], artifacts:{},
+          valueProp:'Saves the operations team about two hours a week and removes a manual spreadsheet step. No direct customer impact.',
+          technicalScope:'Rebuild three internal dashboards on the existing reporting layer.', requirements:'- Three refreshed dashboards\n- Remove the manual export step',
+          successCriteria:'Operations team uses the new dashboards for two reporting cycles with no manual export.', scopeIn:'Internal dashboards.', scopeOut:'Customer-facing reporting.',
+          constraints:'None significant.', knownRisks:'Low risk. Data refresh timing may need tuning.',
+          okrTied:'yes', okrName:'Improve NPS +10 points (FY26 Product OKR)', size:'S', teams:['UI'], global:false, complexity:'Low',
+          initiativeType:'Product', customerImpactPct:2, newCustomers:0, netNewRevenue:'$100K', targetDate:'Q1 2027', scoreSource:'agent', agentAssessment:null, priorityTriage:null,
+          rigor:{complexity:'Low', integration:'Internal teams', layers:['Reporting'], release:'Enhancement', override:null}});
+      }
+    }
     STATE.sampleProjectsSeeded = true;
     STATE.programs = STATE.programs.filter(p=>!(/^Sample Project [12]$/.test(p.name||'') && p.sponsor==='Sample Sponsor' && !p.scoreSource && !p.agentAssessment));
   }
@@ -3787,7 +3806,7 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
   const PFMO_FUNCTION_MAP = [
     {fn:'Strategic Alignment & Governance', owns:"Ensures every active investment ties back to the org's real strategic objectives, not just the loudest request.", status:'Built', proto:"OKR tie is a hard gate in scoring; a rule-based check flags when a program's stated OKR doesn't match the metrics it's actually tracking. A Quarterly Plan commits a funded set per business line as a versioned baseline, approved by that line's top product leader and top engineering leader from a named leadership roster (the roster is a prerequisite). No login, so approvers are not verified."},
     {fn:'Demand & Intake Management', owns:'Captures new work requests in a consistent format and triages them before they compete for resources.', status:'Built', proto:'Structured intake form; an Intake Agent drafts the problem statement, checks value-prop quality, assesses OKR fit. Voice/transcript capture included. A rule-based word-match check flags possible overlap with existing programs and other requests for a person to review.'},
-    {fn:'Prioritization & Selection', owns:'Ranks competing investments against a defensible, repeatable method instead of politics or recency.', status:'Built', proto:'Fixed rubric (OKR gate, size, team spread, complexity, 9-pt value score), with equally-weighted tracks for revenue-generating vs. reliability/infra work. Equal scores are ordered by likely business value (dollar value, value per size point, then risk and end date), with the reason shown, and programs within 2 points of the maximum are spread by dollar value (up to +2 ranking points) so the cap does not hide differences. A free, rules-only Decision Check mode (goals, capacity, ranking, one-page memo) runs the same rubric on a team\u2019s own list. A cut-line what-if shows what funding more or fewer programs frees and costs, and a rule-based rebalance meter flags when a stronger request, drift, cost trend or other signal suggests a rebalance; a person decides, with a recorded cause.'},
+    {fn:'Prioritization & Selection', owns:'Ranks competing investments against a defensible, repeatable method instead of politics or recency.', status:'Built', proto:'Fixed rubric (OKR gate, size, team spread, complexity, 9-pt value score), with equally-weighted tracks for revenue-generating vs. reliability/infra work. Equal scores are ordered by likely business value (dollar value, value per size point, then risk and end date), with the reason shown, and programs within 2 points of the maximum are spread by dollar value (up to +2 ranking points) so the cap does not hide differences. A free, rules-only Decision Check mode (goals, capacity, ranking, one-page memo) runs the same rubric on a team\u2019s own list. A cut-line what-if shows what funding more or fewer programs frees and costs, and a rule-based rebalance meter flags when a stronger request, drift, cost trend or other signal suggests a rebalance; a person decides, with a recorded cause. A rules-only Portfolio Diagnosis lists the programs to focus on first and proposes at most 3 stops and 3 starts, which a named approver must record.'},
     {fn:'Program Artifact Standards', owns:'Defines and enforces a consistent shape for charters, plans, status reports, etc. across every program.', status:'Built', proto:'Seven agents (Charter, Plan, Status, Risk Register, Dependency Tracker, OKR Report, Landing Page), each against a fixed template, grounded in shared context.'},
     {fn:'Resource & Capacity Management', owns:'Tracks who/what is allocated where, and prevents silent over-commitment of scarce delivery capacity.', status:'Partial', proto:"Allocations above 80% of a TPM's capacity trigger a warning and need explicit confirmation (a hard block is not built; confirmed exceptions are logged). A month-by-month TPM heat map with a next-available date is built from program dates. An exploration reserve (up to 10% of capped capacity) is a planning guideline that warns, not blocks. Engineering and budget capacity aren't modeled."},
     {fn:'Risk, Issue & Knowledge Management', owns:'Surfaces and mitigates risk, and carries lessons from past programs forward instead of relearning them.', status:'Partial', proto:'Per-program risk register plus a seeded pattern library matched from prior programs \u2014 not yet fed by a live, closed-loop post-mortem process.'},
@@ -4115,9 +4134,11 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
   // tabs this browser has opened (stored in STATE.onboarding), not a measure of anything else.
   const TOUR_STEPS = [
     {title:'Welcome to the PMO Agent Suite', view:null,
-     body:'A working prototype of an AI-assisted PMO: named agents draft the standard artifacts and triage intake, while people make every approval, gate and override decision. It is a work in progress, not a finished product. The programs you see are sample data.'},
-    {title:'Start with the Rigor Meter', view:'rigor', go:'Open Rigor Meter',
-     body:'The idea this prototype is built around: one process does not fit every program. Each program is scored on complexity, integration, the parts of the stack it touches and release type, and the score recommends a light, standard or high-rigor approach. A leader can override the recommendation, and the override is badged and reversible.'},
+     body:'A working prototype built around one job: diagnose the portfolio, say where to focus, and say whether and what to rebalance. People make every decision. Agents draft the paperwork once a decision is made. It is a work in progress, not a finished product, and the programs you see are sample data.'},
+    {title:'Start with the Portfolio Diagnosis', view:'diagnose', go:'Open Portfolio Diagnosis',
+     body:'This is the one job. It reads the portfolio and applies fixed rules: which programs need attention first, and whether a stronger waiting program should replace a weaker in-flight one (at most 3 out and 3 in). It proposes, and a named approver decides in the Quarterly Plan. No AI is used here, so every line can be traced.'},
+    {title:'The Rigor Meter', view:'rigor', go:'Open Rigor Meter',
+     body:'How much process each program deserves: one process does not fit every program. Each program is scored on complexity, integration, the parts of the stack it touches and release type, and the score recommends a light, standard or high-rigor approach. A leader can override the recommendation, and the override is badged and reversible.'},
     {title:'Portfolio Tracker', view:'tracker', go:'Open the tracker',
      body:'Next, the portfolio. One row per program with RAG status, phase, TPM allocation and end date, plus the OKR alignment, capacity heat map and financial roll-ups below it. Click any row to open that program.'},
     {title:'Intake and prioritization', view:'intake', go:'Open Intake',
@@ -4130,7 +4151,8 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
      body:'The Roadmap & Scope tab is the honest scorecard: which PfMO functions are built, partial or not yet attempted, and the seven gaps between this prototype and a production tool. You can reopen this tour any time from Getting Started.'}
   ];
   const START_CHECKLIST = [
-    {view:'rigor', label:'Start with the Rigor Meter', hint:'Move a program\u2019s slider and watch the recommended process change.'},
+    {view:'diagnose', label:'Start with the Portfolio Diagnosis', hint:'Read where to focus first and whether a rebalance is proposed, then take it to the rebalance record.'},
+    {view:'rigor', label:'Try the Rigor Meter', hint:'Move a program\u2019s slider and watch the recommended process change.'},
     {view:'decide', label:'Try the Decision Check', hint:'List goals and initiatives, then read the ranking, the cut line and a one-page decision memo.'},
     {view:'tracker', label:'Scan the Portfolio Tracker', hint:'Which programs are red or amber, and when does each end?'},
     {view:'priority', label:'Check Priority Ranking', hint:'See how scores are built and which programs clear the threshold.'},
@@ -4188,19 +4210,20 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
       <div class="card">
         <div style="font-family:var(--mono);font-size:10.5px;color:var(--amber);letter-spacing:0.04em;margin-bottom:8px;">WORK IN PROGRESS \u2014 PROTOTYPE</div>
         <div style="font-size:13.5px;line-height:1.6;max-width:760px;">
-          The PMO Agent Suite shows how AI agents can take on the repetitive PMO work (drafting charters, plans, status reports and risk registers, triaging intake, proposing priority scores) while people keep every decision. The sample programs are made up, and the Roadmap & Scope tab says plainly what is and is not built.
+          The PMO Agent Suite does one job: it diagnoses the portfolio, says where to focus, and says whether and what to rebalance, while people keep every decision. Once a decision is made, AI agents take on the repetitive PMO work (drafting charters, plans, status reports and risk registers, triaging intake, proposing priority scores). The sample programs are made up, and the Roadmap & Scope tab says plainly what is and is not built.
         </div>
         <div style="display:flex;gap:10px;margin-top:14px;flex-wrap:wrap;">
-          <button class="btn" data-action="nav" data-view="rigor">Start with the Rigor Meter</button>
+          <button class="btn" data-action="nav" data-view="diagnose">Start with the Portfolio Diagnosis</button>
           <button class="btn ghost" data-action="start-tour">Take the 2-minute tour</button>
           <button class="btn ghost" data-action="nav" data-view="tracker">Go to the Portfolio Tracker</button>
+          <a class="btn ghost" style="text-decoration:none;display:inline-block;" href="https://github.com/VjRa03An/automation-agents/blob/main/agentic-pmo-suite/Agentic-PMO-Suite-Quick-Start.pdf" target="_blank" rel="noopener noreferrer">Quick Start (PDF) \u2197</a>
           <a class="btn ghost" style="text-decoration:none;display:inline-block;" href="https://github.com/VjRa03An/automation-agents/blob/main/agentic-pmo-suite/Agentic-PMO-Suite-Role-Based-User-Guide.pdf" target="_blank" rel="noopener noreferrer">Role-based user guide (PDF) \u2197</a>
         </div>
       </div>
       <div class="card" style="border-color:var(--accent);">
-        <div style="font-family:var(--disp);font-weight:600;font-size:15px;margin-bottom:4px;">The idea to start with: the Rigor Meter</div>
-        <div style="font-size:13px;line-height:1.6;max-width:760px;color:var(--text-muted);">Most PMOs apply one heavy process to everything, or none at all. The Rigor Meter scores each program on complexity, integration, the parts of the stack it touches and release type, and recommends how much process it needs. A leader can override it, and every override is badged and recorded. It is rule-based arithmetic you can inspect, not an AI guess.</div>
-        <div style="margin-top:10px;"><span class="pillbtn" data-action="nav" data-view="rigor">Open the Rigor Meter</span></div>
+        <div style="font-family:var(--disp);font-weight:600;font-size:15px;margin-bottom:4px;">The one job: Portfolio Diagnosis</div>
+        <div style="font-size:13px;line-height:1.6;max-width:760px;color:var(--text-muted);">Where should we focus, and does the portfolio need rebalancing? It reads the data already in the app and applies fixed rules: which programs need attention first, and whether a stronger waiting program should replace a weaker in-flight one (at most 3 out and 3 in). It proposes, and a named approver decides. It uses no AI, so every line can be traced. Then try the <span style="cursor:pointer;color:var(--accent);" data-action="nav" data-view="rigor">Rigor Meter</span>, which sets how much process each program deserves.</div>
+        <div style="margin-top:10px;"><span class="pillbtn" data-action="nav" data-view="diagnose">Open the Portfolio Diagnosis</span></div>
       </div>
       <div class="card">
         <div style="display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin-bottom:6px;">
@@ -4574,6 +4597,111 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
     else if(action==='dck-full-suite'){ UI.lite = false; UI.view = 'start'; try{ history.replaceState(null, '', location.pathname + location.search); }catch(e){} render(); }
   }
 
+  // ---------------- Portfolio Diagnosis ----------------
+  // The one job: read the portfolio, say where to focus, and say whether and what to rebalance. Rules only, using the data
+  // already in the app. It proposes; a named person decides, through the existing rebalance record.
+  // Focus order: red = 3 attention points, amber = 1, each live signal on that program (drift, cost, held gate, blocking
+  // dependency, benefits behind) = 2; ties go to the larger dollar value. Swaps: each waiting program that beats an in-flight
+  // program by at least the meter's margin is paired with the weakest unused in-flight program, up to 3 out and 3 in.
+  function dgScore(x){ const s = computeIntakeScore(x); return s.scored ? s.score : null; }
+  function dgPct(p){ const m = finMetrics(p); return (m.budget>0 && m.spent>0) ? Math.round(m.spent / m.budget * 100) : null; }
+  function dgDiagnose(){
+    const sigs = rbSignals(), st = rbState(sigs), S = STATE.rebalance.settings;
+    const open = STATE.programs.filter(p=>p.phase!=='Closed');
+    const focus = open.map(p=>{
+      const reasons = []; let att = 0;
+      if(p.status==='red'){ att += 3; reasons.push('Status is red.'); } else if(p.status==='amber'){ att += 1; reasons.push('Status is amber.'); }
+      st.live.filter(s=>s.entity===p.name && s.type!=='challenger').forEach(s=>{ att += 2; reasons.push(s.text); });
+      const k = tieKeys(p);
+      return {p, att, reasons, dollars:k.dollars, label:k.label, score:dgScore(p), pct:dgPct(p)};
+    }).filter(x=>x.att>0).sort((a,b)=>(b.att-a.att) || (b.dollars-a.dollars));
+    const portfolioSignals = st.live.filter(s=>['capacity','reserve','okr'].indexOf(s.type)>=0);
+    // candidate swaps
+    const inflight = open.filter(p=>p.phase==='Execution' && dgScore(p)!==null).map(p=>({p, score:dgScore(p), dollars:tieKeys(p).dollars}))
+      .sort((a,b)=>(a.score-b.score) || (a.dollars-b.dollars));
+    const gateHeldNames = st.live.filter(s=>s.type==='gate').map(s=>s.entity);
+    const notReady = [];
+    const chall = st.live.filter(s=>s.type==='challenger').map(s=>{
+      const id = s.key.split(':')[1]; const item = getProgram(id) || (STATE.intake||[]).find(i=>i.id===id);
+      if(!item) return null;
+      if(gateHeldNames.indexOf(item.name)>=0){ notReady.push(item.name); return null; }
+      return {id, item, name:item.name, kind:getProgram(id) ? 'program' : 'request', score:dgScore(item), dollars:tieKeys(item).dollars, phase:item.phase||'waiting', sigKey:s.key, blockedBy:(item.blockedBy && item.blockedBy.program) || ''};
+    }).filter(Boolean).sort((a,b)=>(b.score-a.score) || (b.dollars-a.dollars));
+    const used = {}, swaps = [];
+    chall.forEach(c=>{
+      if(swaps.length>=RB_MAX_PROGRAMS) return;
+      const out = inflight.find(f=>!used[f.p.id] && c.score - f.score >= S.margin);
+      if(out){ used[out.p.id] = true; swaps.push({stop:out, start:c, gap:c.score - out.score}); }
+    });
+    const gateHeld = st.live.filter(s=>s.type==='gate').map(s=>s.entity);
+    return {sigs, st, focus, portfolioSignals, swaps, gateHeld, notReady, open, S};
+  }
+  function dgMoney(n){ return n>0 ? tieMoney(n) : 'no value entered'; }
+  function renderDiagnosis(){
+    const D = dgDiagnose(), st = D.st;
+    const red = D.open.filter(p=>p.status==='red').length, amber = D.open.filter(p=>p.status==='amber').length;
+    const lv = {green:['HOLD STEADY','var(--green)'], amber:['REVIEW FOR REBALANCE','var(--amber)'], mandatory:['REBALANCE REQUIRED','var(--red)'], replan:['REPLAN RECOMMENDED','var(--red)']}[st.level];
+    const headline = D.open.length+' open program'+(D.open.length===1?'':'s')+': '+red+' red, '+amber+' amber. The rebalance meter reads <strong style="color:'+lv[1]+';">'+lv[0]+'</strong> with '+st.live.length+' open signal'+(st.live.length===1?'':'s')+(st.decl.length ? ' and '+st.decl.length+' declared item'+(st.decl.length===1?'':'s') : '')+'.';
+    const focusHtml = D.focus.length ? D.focus.slice(0,3).map((x,i)=>`
+      <div style="border:1px solid var(--border);border-radius:8px;padding:12px 14px;margin-bottom:10px;">
+        <div style="display:flex;justify-content:space-between;gap:10px;align-items:baseline;flex-wrap:wrap;">
+          <div style="font-weight:600;font-size:14px;"><span style="font-family:var(--mono);color:var(--text-faint);margin-right:6px;">${i+1}</span>${escHtml(x.p.name)}</div>
+          <div>${ragBadge(x.p.status)} <span style="font-family:var(--mono);font-size:11.5px;color:var(--text-muted);margin-left:6px;">${x.score!==null ? 'score '+x.score+'/23' : 'not scored'} \u00b7 ${escHtml(dgMoney(x.dollars))}${x.dollars>0 ? ' '+escHtml(x.label) : ''}${x.pct!==null ? ' \u00b7 '+x.pct+'% of budget spent' : ''}</span></div>
+        </div>
+        <ul style="margin:8px 0 8px 18px;padding:0;font-size:12.5px;line-height:1.6;color:var(--text-muted);">${x.reasons.map(r=>'<li>'+escHtml(r)+'</li>').join('')}</ul>
+        <span class="pillbtn" data-action="open-program" data-id="${x.p.id}">Open this program</span>
+      </div>`).join('') : '<div class="empty-state">No program has a status or signal that needs attention first.</div>';
+    const watch = D.focus.slice(3).map(x=>escHtml(x.p.name)).join(', ');
+    const psig = D.portfolioSignals.length ? '<div style="font-size:12.5px;color:var(--text-muted);margin-top:8px;line-height:1.6;"><strong>Portfolio-level signals:</strong><ul style="margin:4px 0 0 18px;padding:0;">'+D.portfolioSignals.map(s=>'<li>'+escHtml(s.text)+'</li>').join('')+'</ul></div>' : '';
+    let rebal;
+    if(st.level==='replan'){
+      rebal = '<div style="font-size:13px;line-height:1.6;color:var(--red);">Too many programs have been touched this quarter ('+st.touched+', threshold '+D.S.replanThreshold+'). The better move is to stop and replan, not to rebalance again. A full replan needs both the top product and top engineering leader of the business line. See the Quarterly Plan.</div>';
+    } else if(D.swaps.length){
+      const rows = D.swaps.map(w=>`<tr>
+        <td><strong>Stop</strong> ${escHtml(w.stop.p.name)}<div style="font-size:11.5px;color:var(--text-faint);margin-top:2px;">score ${w.stop.score}/23 \u00b7 ${escHtml(dgMoney(w.stop.dollars))}${dgPct(w.stop.p)!==null ? ' \u00b7 '+dgPct(w.stop.p)+'% of budget spent' : ''}${(w.stop.p.tpmAllocations||[]).length ? ' \u00b7 frees '+w.stop.p.tpmAllocations.reduce((a,x)=>a+(Number(x.pct)||0),0)+' allocation points' : ''}</div></td>
+        <td><strong>Start</strong> ${escHtml(w.start.name)}<div style="font-size:11.5px;color:var(--text-faint);margin-top:2px;">${w.start.kind==='request' ? 'pending request' : escHtml(w.start.phase)} \u00b7 score ${w.start.score}/23 \u00b7 ${escHtml(dgMoney(w.start.dollars))}${w.start.blockedBy ? ' \u00b7 blocked by '+escHtml(w.start.blockedBy) : ''}</div></td>
+        <td style="font-family:var(--mono);">+${w.gap}</td>
+        <td style="font-size:12px;color:var(--text-muted);">${dgPct(w.stop.p)!==null && dgPct(w.stop.p)>=50 ? 'More than half of the budget is already spent, so stopping writes most of it off. Weigh the cost to finish.' : 'Weigh the cost to finish and the disruption of stopping.'}${w.start.blockedBy ? ' '+escHtml(w.start.name)+' cannot finish until '+escHtml(w.start.blockedBy)+' does, so starting it early does not unblock it.' : ''}</td>
+      </tr>`).join('');
+      rebal = `<div style="font-size:13px;line-height:1.6;margin-bottom:8px;">${D.swaps.length} proposed swap${D.swaps.length===1?'':'s'} (the limit is ${RB_MAX_PROGRAMS} out and ${RB_MAX_PROGRAMS} in). Each waiting program that beats an in-flight program by at least ${D.S.margin} points is paired with the weakest in-flight program.</div>
+        <div style="overflow-x:auto;"><table><thead><tr><th>Stop</th><th>Start</th><th>Score gap</th><th>What to weigh</th></tr></thead><tbody>${rows}</tbody></table></div>
+        <div style="margin-top:12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;"><button class="btn" data-action="dg-propose">Take this to the rebalance record</button><span style="font-size:12px;color:var(--text-faint);">Nothing changes until a named approver records it in the Quarterly Plan.</span></div>`;
+    } else if(st.level==='mandatory'){
+      rebal = '<div style="font-size:13px;line-height:1.6;">A named person has declared work the meter cannot see:<ul style="margin:6px 0 0 18px;">'+st.decl.map(d=>'<li>'+escHtml((d.title||'Declared item')+(d.why ? ': '+d.why : ''))+'</li>').join('')+'</ul>The meter cannot say what to move for this. Choose the programs in the rebalance record in the Quarterly Plan.</div>';
+    } else if(st.live.length){
+      rebal = '<div style="font-size:13px;line-height:1.6;">There are open signals, but none is a stronger waiting program beating an in-flight one, so there is no swap to propose. Deal with the signals above first, or acknowledge them with a reason in the Quarterly Plan.</div>';
+    } else {
+      rebal = '<div style="font-size:13px;line-height:1.6;color:var(--green);">Hold steady. No signal says the portfolio needs to change. A rebalance once or twice a year is normal; frequent rebalancing usually means the goals were not well set at planning.</div>';
+    }
+    const nr = D.notReady.length ? '<div style="margin-top:10px;font-size:12.5px;color:var(--text-muted);">Not proposed as a start: '+D.notReady.map(escHtml).join(', ')+' (held at a stage gate, so it is not ready to start even though it scores higher than an in-flight program).</div>' : '';
+    const gate = nr + (D.gateHeld.length ? '<div style="margin-top:10px;font-size:12.5px;color:var(--text-muted);">Also worth a conversation, with no replacement proposed: '+D.gateHeld.map(escHtml).join(', ')+' (held at a stage gate, so a candidate to rescope or stop).</div>' : '');
+    return `
+      <div class="pagehead"><h1>Portfolio Diagnosis</h1><p>Where should we focus, and does the portfolio need rebalancing? This reads the data already in the app and applies fixed rules. It proposes; a named person decides. Scores, dollar values and statuses are the inputs people entered, so the diagnosis is only as good as they are.</p></div>
+      <div class="card"><div style="font-family:var(--disp);font-weight:600;font-size:15px;margin-bottom:6px;">Where we stand</div><div style="font-size:13.5px;line-height:1.6;">${headline}</div>${psig}</div>
+      <div class="card">
+        <div style="font-family:var(--disp);font-weight:600;font-size:15px;margin-bottom:6px;">Focus first</div>
+        <div style="font-size:12.5px;color:var(--text-muted);margin-bottom:10px;">Programs that need attention first: red status, amber status and live signals, with the larger dollar value ahead when attention is equal.</div>
+        ${focusHtml}
+        ${watch ? '<div style="font-size:12px;color:var(--text-faint);">Also on watch: '+watch+'.</div>' : ''}
+      </div>
+      <div class="card">
+        <div style="font-family:var(--disp);font-weight:600;font-size:15px;margin-bottom:6px;">Does the portfolio need rebalancing?</div>
+        ${rebal}${gate}
+      </div>
+      <details class="card"><summary style="cursor:pointer;font-size:12.5px;color:var(--text-muted);">How this is worked out</summary>
+        <div style="font-size:12.5px;color:var(--text-muted);line-height:1.7;margin-top:8px;">Attention points: red 3, amber 1, plus 2 for each live signal on a program (drift from the committed baseline, cost or schedule trend, held gate, blocking a program while red, benefits well below promise). Equal attention is ordered by dollar value. A swap is proposed only when a waiting program or pending request scores at least ${D.S.margin} points above an in-flight program, and it is paired with the weakest unused in-flight program. At most ${RB_MAX_PROGRAMS} out and ${RB_MAX_PROGRAMS} in; more than ${D.S.replanThreshold} programs touched in a quarter points to a replan instead. No AI is used. Acknowledged signals are left out until their cooldown ends.</div>
+      </details>`;
+  }
+  function dgPropose(){
+    const D = dgDiagnose();
+    if(!D.swaps.length) return;
+    const names = list => list.join(', ');
+    UI.rbDraft = {kind:'unplanned', trigger:'challenger', cause:'', tdate:todayStr(),
+      decision:'Proposed by the Portfolio Diagnosis (rules only). Stop: '+names(D.swaps.map(w=>w.stop.p.name))+'. Start: '+names(D.swaps.map(w=>w.start.name))+'. Edit this before recording.',
+      approver:'', sigs:D.swaps.map(w=>w.start.sigKey), stopped:D.swaps.map(w=>w.stop.p.id), started:D.swaps.map(w=>w.start.id)};
+    UI.rbRecError = null; UI.view = 'quarter'; render();
+  }
+
   function render(){
     trackDay();
     markVisited();
@@ -4591,6 +4719,7 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
     else if(UI.view==='start') mainHtml = renderStart();
     else if(UI.view==='quarter') mainHtml = renderQuarterly();
     else if(UI.view==='decide') mainHtml = renderDecide();
+    else if(UI.view==='diagnose') mainHtml = renderDiagnosis();
     else if(UI.view==='usage') mainHtml = renderUsage();
 
     app.innerHTML = `${renderRail()}<main>${mainHtml}<div class="footer-credit">${UI.lite ? 'Decision Check (prototype) \u00b7 rules only, your data stays in this browser \u00b7 built by Venkatesh Subramanyam' : 'PMO Agent Suite \u00b7 agents run on Claude \u00b7 built by Venkatesh Subramanyam'}</div></main>${renderTourOverlay()}`;
@@ -4849,6 +4978,7 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
     if(!el) return;
     const action = el.dataset.action;
     if(action.indexOf('dck-')===0 || action==='usage-copy'){ dcAction(action, el); return; }
+    if(action==='dg-propose'){ dgPropose(); return; }
     if(action==='nav'){ UI.view = el.dataset.view; UI.programId=null; render(); }
     else if(action==='toggle-layer'){ const p=rigorEntity(el.dataset.id); const r=getRigor(p); const before=rigorSnap(p); const l=el.dataset.layer; r.layers = r.layers.includes(l) ? r.layers.filter(x=>x!==l) : r.layers.concat([l]); audit({type:(getProgram(p.id)?'program':'intake'), entityId:p.id, entity:p.name, action:'Rigor input changed: stack layers', before, after:rigorSnap(p)}); saveState(); render(); }
     else if(action==='revert-rigor'){ const p=rigorEntity(el.dataset.id); const before=rigorSnap(p); getRigor(p).override=null; audit({type:(getProgram(p.id)?'program':'intake'), entityId:p.id, entity:p.name, action:'Rigor override reverted to meter', before, after:rigorSnap(p)}); saveState(); render(); }

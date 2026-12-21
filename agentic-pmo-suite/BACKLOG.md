@@ -24,8 +24,8 @@ Work in progress. Source: CPO feedback on the hosted demo, plus open design deci
 ## D. Focus and positioning (feedback: "breadth over depth")
 | # | Item | Status |
 |---|------|--------|
-| D1 | Settle the one job. Working candidate: "Should we do this, now, with this team, and can we defend why?" | Open, needs decision |
-| D2 | Decide what to de-emphasize in the demo so the one job leads | Open |
+| D1 | Settle the one job. Working candidate: "Should we do this, now, with this team, and can we defend why?" | Done: the one job is Portfolio Diagnosis (rules only, a person approves) |
+| D2 | Decide what to de-emphasize in the demo so the one job leads | Done: tour, Getting Started and the rail now lead with Portfolio Diagnosis; Quick Start guide added |
 
 ## E. Two tracks on one core (opportunity)
 | # | Item | Status |
