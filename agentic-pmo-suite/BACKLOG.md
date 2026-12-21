@@ -33,7 +33,7 @@ Work in progress. Source: CPO feedback on the hosted demo, plus open design deci
 | E1 | Free decision mode (the Decision Check tab, or `#decision-check`): goal check, capacity check, ranking and cut line, one-page decision memo; data stays in the browser. Same rubric and tiebreaker as the full suite | Done (prototype; example data, no login) |
 | E2 | AI cost control: rules-only chosen. The mode makes no AI calls. Bring-your-own-key is not built | Done (rules-only) |
 | E3 | Consulting-engagement version of the full suite | Open |
-| E4 | Channel plan (PMI network, accelerators, investors) | Open |
+| E4 | Channel plan (PMI network, accelerators, investors) | Baseline stated 21 Dec 2026: no active users, only the builder and tester. Proposed first channel: direct demos to PMO leaders in the builder's own network (the CPO, the 5 Jan 2027 PMO leader, then others). Awaiting confirmation. Other channels only after demos show interest |
 | E5 | Target: 50 active users and three consulting conversations by end of Q1 2027. Built: an on-device usage page and a copyable summary, with an active user defined as someone who completes a decision memo. Not built: automatic counting, which needs a server | Partly done |
 
 ## F. Product risk (feedback: "crowded market")
