@@ -12,7 +12,7 @@ Work in progress. Source: CPO feedback on the hosted demo, plus open design deci
 ## B. Scoring and ranking (feedback: "not enough separation")
 | # | Item | Status |
 |---|------|--------|
-| B1 | Atlas maxes out at 23/23 (Nova and Helix tying at 13 is handled by B2). Add score spread so top programs do not cap out; dollar value within the top band is one option | Open |
+| B1 | Score spread at the top: programs within 2 points of the maximum get up to +2 ranking points by dollar value, with the reason shown. Only Atlas is in that band in the sample portfolio, so the effect shows only when a second program reaches it | Done |
 | B2 | Tiebreaker for equal scores, by likely business value: dollar value, then value per size point, then risk status, then end date. The ranking shows the reason | Done |
 
 ## C. Making the AI visible (feedback: "AI is invisible in the hosted demo")
@@ -30,11 +30,11 @@ Work in progress. Source: CPO feedback on the hosted demo, plus open design deci
 ## E. Two tracks on one core (opportunity)
 | # | Item | Status |
 |---|------|--------|
-| E1 | Free startup decision mode: goal check, capacity check, one-page decision memo; data stays in the browser. Same code, stripped-down mode | Open |
-| E2 | AI cost control for the free mode: rules-only, or bring-your-own-key | Open |
+| E1 | Free decision mode (the Decision Check tab, or `#decision-check`): goal check, capacity check, ranking and cut line, one-page decision memo; data stays in the browser. Same rubric and tiebreaker as the full suite | Done (prototype; example data, no login) |
+| E2 | AI cost control: rules-only chosen. The mode makes no AI calls. Bring-your-own-key is not built | Done (rules-only) |
 | E3 | Consulting-engagement version of the full suite | Open |
 | E4 | Channel plan (PMI network, accelerators, investors) | Open |
-| E5 | Target: 50 active users and three consulting conversations by end of Q1 2027. Needs a decision on privacy-respecting analytics | Open |
+| E5 | Target: 50 active users and three consulting conversations by end of Q1 2027. Built: an on-device usage page and a copyable summary, with an active user defined as someone who completes a decision memo. Not built: automatic counting, which needs a server | Partly done |
 
 ## F. Product risk (feedback: "crowded market")
 | # | Item | Status |

@@ -233,13 +233,32 @@
     const i = STATE.programs.indexOf(a) - STATE.programs.indexOf(b);
     return {cmp: i, why: ''};
   }
+  // Top-band spread. The score caps at its maximum, so several strong programs can sit at or near the cap and look
+  // identical. When two or more programs score within 2 points of the maximum, each gets up to +2 ranking points in
+  // proportion to its dollar value against the largest in that band. The bonus only changes the order; the score,
+  // the threshold and every recommendation stay as they were. Dollar figures are self-reported at intake.
+  const BAND_WIDTH = 2, BAND_BONUS_MAX = 2;
+  function bandBonuses(entries, maxScore){
+    const out = {};
+    const band = entries.filter(e=>e.score >= maxScore - BAND_WIDTH);
+    if(band.length < 2) return out;
+    const top = Math.max.apply(null, band.map(e=>tieKeys(e.p).dollars));
+    if(!(top > 0)) return out;
+    band.forEach(e=>{ out[e.p.id] = Math.round(BAND_BONUS_MAX * tieKeys(e.p).dollars / top * 10) / 10; });
+    return out;
+  }
+  function rankCmp(bonus){
+    return (a,b)=> ((b.score + (bonus[b.p.id]||0)) - (a.score + (bonus[a.p.id]||0))) || tieCompare(a.p,b.p).cmp;
+  }
+  function fmtEff(n){ return String(Math.round(n*10)/10); }
+
   // Wording flips when a is the one that ranks lower, so the reason always reads from the point of view of the row shown.
   function tieNote(rows, idx){
     const me = rows[idx];
     const nxt = rows[idx+1] && rows[idx+1].score===me.score ? rows[idx+1] : null;
     const prv = idx>0 && rows[idx-1].score===me.score ? rows[idx-1] : null;
-    if(nxt){ const t = tieCompare(me.p, nxt.p); return 'Tied at '+me.score+': ahead of '+nxt.p.name+(t.why ? ' on '+t.why : ' (portfolio order only)'); }
-    if(prv){ const t = tieCompare(prv.p, me.p); return 'Tied at '+me.score+': behind '+prv.p.name+(t.why ? ' on '+t.why : ' (portfolio order only)'); }
+    if(nxt){ const t = tieCompare(me.p, nxt.p); return 'Tied at '+fmtEff(me.score)+': ahead of '+nxt.p.name+(t.why ? ' on '+t.why : ' (portfolio order only)'); }
+    if(prv){ const t = tieCompare(prv.p, me.p); return 'Tied at '+fmtEff(me.score)+': behind '+prv.p.name+(t.why ? ' on '+t.why : ' (portfolio order only)'); }
     return '';
   }
 
@@ -558,8 +577,11 @@
     ensureOnboarding();
     ensureRebalance();
     ensureLeaders();
+    ensureDecision();
+    ensureUsage();
     if(fresh) rosterSampleLoad();
     if(!STATE.onboarding.tourSeen) UI.tour = {step:0};
+    if(location.hash==='#decision-check'){ UI.lite = true; UI.view = 'decide'; UI.tour = null; }
     render();
   }
   async function saveState(){
@@ -2060,6 +2082,8 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
       audit: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M6 3h9l4 4v14H6z"/><path d="M9 12h7M9 16h7M9 8h3"/></svg>',
       rigor: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 16a8 8 0 0 1 16 0"/><path d="M12 16l4-5"/><circle cx="12" cy="16" r="1.2"/></svg>',
       quarter: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/></svg>',
+      decide: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M5 12l4 4 10-10"/><rect x="3" y="3" width="18" height="18" rx="3"/></svg>',
+      usage: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 20h16M7 20V10M12 20V4M17 20v-7"/></svg>',
       start: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="9"/><path d="M10 8l6 4-6 4z"/></svg>',
       roadmap: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 12h4l2-7 4 14 2-7h6"/></svg>'
     };
@@ -2067,7 +2091,7 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
   }
 
   function renderRail(){
-    const items = [
+    const full = [
       {key:'start', label:'Getting Started'},
       {key:'rigor', label:'Rigor Meter'},
       {key:'quarter', label:'Quarterly Plan' + (rbCount() ? ' ('+rbCount()+')' : '')},
@@ -2079,12 +2103,16 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
       {key:'audit', label:'Audit Log'},
       {key:'roadmap', label:'Roadmap & Scope'},
     ];
+    full.splice(3, 0, {key:'decide', label:'Decision Check'});
+    full.splice(full.length-1, 0, {key:'usage', label:'Usage (this device)'});
+    const items = UI.lite ? [{key:'decide', label:'Decision Check'}, {key:'usage', label:'Usage (this device)'}] : full;
     return `
       <div class="rail">
-        <div class="brand">PMO Agent Suite<small>Program Command Center</small></div>
-        <div class="rail-status" title="${AGENT_ROSTER.join(', ')}"><span class="pip"></span>${AGENT_ROSTER.length} AI AGENTS</div>
+        <div class="brand">${UI.lite ? 'Decision Check' : 'PMO Agent Suite'}<small>${UI.lite ? 'A mode of the PMO Agent Suite' : 'Program Command Center'}</small></div>
+        ${UI.lite ? '<div class="rail-status"><span class="pip"></span>RULES ONLY \u00b7 NO AI CALLS</div>' : '<div class="rail-status" title="'+AGENT_ROSTER.join(', ')+'"><span class="pip"></span>'+AGENT_ROSTER.length+' AI AGENTS</div>'}
         <div class="wip-badge">WORK IN PROGRESS \u2014 PROTOTYPE</div>
         ${items.map(it=>`<div class="navbtn ${UI.view===it.key?'active':''}" data-action="nav" data-view="${it.key}">${navIcon(it.key)}${it.label}</div>`).join('')}
+        ${UI.lite ? '<div class="navbtn" data-action="dck-full-suite">'+navIcon('start')+'Open the full suite</div>' : ''}
         <div style="padding:14px 10px 0;"><label style="font-family:var(--mono);font-size:10px;color:var(--text-faint);text-transform:uppercase;letter-spacing:0.04em;">Acting as</label><input id="actorInput" value="${escHtml((STATE&&STATE.actor)||'')}" placeholder="your name" style="margin-top:4px;"></div>
       </div>`;
   }
@@ -2495,7 +2523,9 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
       </tr>`;
     }).join('') || `<tr><td colspan="8"><div class="empty-state">No programs yet. Add one from the Programs tab.</div></td></tr>`;
 
-    const top3 = STATE.programs.map(p=>({p, s:computeIntakeScore(p)})).filter(x=>x.s.scored).sort((a,b)=>(b.s.score-a.s.score) || tieCompare(a.p,b.p).cmp).slice(0,3);
+    const top3All = STATE.programs.map(p=>({p, s:computeIntakeScore(p)})).filter(x=>x.s.scored);
+    const top3Bonus = bandBonuses(top3All.map(x=>({p:x.p, score:x.s.score})), 5+5+2+2+9);
+    const top3 = top3All.sort((a,b)=>rankCmp(top3Bonus)({p:a.p,score:a.s.score},{p:b.p,score:b.s.score})).slice(0,3);
     const priorityCard = top3.length ? `
       <div class="pagehead" style="margin-bottom:10px;"><h1 style="font-size:15px;">Engineering Resourcing Priority</h1></div>
       <div class="card">
@@ -2555,7 +2585,9 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
         alloc:(p.tpmAllocations||[]).reduce((a,x)=>a+(Number(x.pct)||0),0), value:v};
     });
     // Same order as the ranking table above: score, then the tiebreaker (business value, risk, end date, portfolio order).
-    rows.sort((a,b)=> (b.score-a.score) || tieCompare(a.p,b.p).cmp);
+    const bonus = bandBonuses(rows.filter(r=>r.scored).map(r=>({p:r.p, score:r.score})), 5+5+2+2+9);
+    rows.sort(rankCmp(bonus));
+    rows.forEach(r=>{ r.bonus = bonus[r.p.id]||0; });
     return rows;
   }
   function cutThresholdN(rows){ return rows.filter(r=>r.scored && r.score>=SCORE_THRESHOLD).length; }
@@ -3336,8 +3368,10 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
   function renderPriorityRanking(){
     const maxScore = 5+5+2+2+9;
     const scored = STATE.programs.map(p=>({p, s: computeIntakeScore(p)}));
-    const ranked = scored.filter(x=>x.s.scored).sort((a,b)=>(b.s.score - a.s.score) || tieCompare(a.p,b.p).cmp);
-    const tieRows = ranked.map(x=>({p:x.p, score:x.s.score}));
+    const rankedAll = scored.filter(x=>x.s.scored);
+    const bandBonus = bandBonuses(rankedAll.map(x=>({p:x.p, score:x.s.score})), maxScore);
+    const ranked = rankedAll.sort((a,b)=>rankCmp(bandBonus)({p:a.p,score:a.s.score},{p:b.p,score:b.s.score}));
+    const tieRows = ranked.map(x=>({p:x.p, score:x.s.score + (bandBonus[x.p.id]||0)}));
     const unscored = scored.filter(x=>!x.s.scored);
 
     let rows = '';
@@ -3353,7 +3387,7 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
       rows += `<tr class="rowlink" data-action="open-program" data-id="${x.p.id}">
         <td class="pid">#${idx+1}</td>
         <td>${x.p.name}${(()=>{ const n = tieNote(tieRows, idx); return n ? '<div style="font-size:11px;color:var(--text-faint);margin-top:2px;">'+escHtml(n)+'</div>' : ''; })()}</td>
-        <td style="font-family:var(--mono);font-size:12px;">${x.s.score}/${maxScore}</td>
+        <td style="font-family:var(--mono);font-size:12px;">${x.s.score}/${maxScore}${bandBonus[x.p.id] ? '<div style="font-size:10.5px;color:var(--text-faint);" title="Two or more programs sit within 2 points of the maximum, so each gets up to +2 ranking points by dollar value. The score itself is unchanged.">+'+fmtEff(bandBonus[x.p.id])+' top-band value</div>' : ''}</td>
         <td style="font-size:12px;color:var(--text-muted);">${x.p.okrTied==='yes' ? (x.p.okrName||'OKR-tied') : 'No OKR'}</td>
         <td>${ragBadge(x.p.status)}</td>
         <td>${recTag}</td>
@@ -3753,7 +3787,7 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
   const PFMO_FUNCTION_MAP = [
     {fn:'Strategic Alignment & Governance', owns:"Ensures every active investment ties back to the org's real strategic objectives, not just the loudest request.", status:'Built', proto:"OKR tie is a hard gate in scoring; a rule-based check flags when a program's stated OKR doesn't match the metrics it's actually tracking. A Quarterly Plan commits a funded set per business line as a versioned baseline, approved by that line's top product leader and top engineering leader from a named leadership roster (the roster is a prerequisite). No login, so approvers are not verified."},
     {fn:'Demand & Intake Management', owns:'Captures new work requests in a consistent format and triages them before they compete for resources.', status:'Built', proto:'Structured intake form; an Intake Agent drafts the problem statement, checks value-prop quality, assesses OKR fit. Voice/transcript capture included. A rule-based word-match check flags possible overlap with existing programs and other requests for a person to review.'},
-    {fn:'Prioritization & Selection', owns:'Ranks competing investments against a defensible, repeatable method instead of politics or recency.', status:'Built', proto:'Fixed rubric (OKR gate, size, team spread, complexity, 9-pt value score), with equally-weighted tracks for revenue-generating vs. reliability/infra work. Equal scores are ordered by likely business value (dollar value, value per size point, then risk and end date), with the reason shown. A cut-line what-if shows what funding more or fewer programs frees and costs, and a rule-based rebalance meter flags when a stronger request, drift, cost trend or other signal suggests a rebalance; a person decides, with a recorded cause.'},
+    {fn:'Prioritization & Selection', owns:'Ranks competing investments against a defensible, repeatable method instead of politics or recency.', status:'Built', proto:'Fixed rubric (OKR gate, size, team spread, complexity, 9-pt value score), with equally-weighted tracks for revenue-generating vs. reliability/infra work. Equal scores are ordered by likely business value (dollar value, value per size point, then risk and end date), with the reason shown, and programs within 2 points of the maximum are spread by dollar value (up to +2 ranking points) so the cap does not hide differences. A free, rules-only Decision Check mode (goals, capacity, ranking, one-page memo) runs the same rubric on a team\u2019s own list. A cut-line what-if shows what funding more or fewer programs frees and costs, and a rule-based rebalance meter flags when a stronger request, drift, cost trend or other signal suggests a rebalance; a person decides, with a recorded cause.'},
     {fn:'Program Artifact Standards', owns:'Defines and enforces a consistent shape for charters, plans, status reports, etc. across every program.', status:'Built', proto:'Seven agents (Charter, Plan, Status, Risk Register, Dependency Tracker, OKR Report, Landing Page), each against a fixed template, grounded in shared context.'},
     {fn:'Resource & Capacity Management', owns:'Tracks who/what is allocated where, and prevents silent over-commitment of scarce delivery capacity.', status:'Partial', proto:"Allocations above 80% of a TPM's capacity trigger a warning and need explicit confirmation (a hard block is not built; confirmed exceptions are logged). A month-by-month TPM heat map with a next-available date is built from program dates. An exploration reserve (up to 10% of capped capacity) is a planning guideline that warns, not blocks. Engineering and budget capacity aren't modeled."},
     {fn:'Risk, Issue & Knowledge Management', owns:'Surfaces and mitigates risk, and carries lessons from past programs forward instead of relearning them.', status:'Partial', proto:'Per-program risk register plus a seeded pattern library matched from prior programs \u2014 not yet fed by a live, closed-loop post-mortem process.'},
@@ -4097,6 +4131,7 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
   ];
   const START_CHECKLIST = [
     {view:'rigor', label:'Start with the Rigor Meter', hint:'Move a program\u2019s slider and watch the recommended process change.'},
+    {view:'decide', label:'Try the Decision Check', hint:'List goals and initiatives, then read the ranking, the cut line and a one-page decision memo.'},
     {view:'tracker', label:'Scan the Portfolio Tracker', hint:'Which programs are red or amber, and when does each end?'},
     {view:'priority', label:'Check Priority Ranking', hint:'See how scores are built and which programs clear the threshold.'},
     {view:'programDetail', label:'Open a program', hint:'Look at its tabs: charter, plan, status, risks, gates, financials.'},
@@ -4223,7 +4258,324 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
       </div>`;
   }
 
+  // ---------------- Decision Check (free, rules-only mode) ----------------
+  // A stripped-down mode of the same code: list your goals, your candidate initiatives and your capacity, and get a goal
+  // check, a capacity check, a ranking with the same rubric and tiebreaker as the full suite, and a one-page decision memo.
+  // Rules only: no AI calls. Data stays in this browser. People decide: every funding call can be overridden, with a reason,
+  // and overrides are written into the memo. Value is scored from dollars and customer reach only, so the rubric tops out
+  // at 20 here instead of 23.
+  const DC_MAX = 5 + 5 + 2 + 2 + 6;
+  const DC_COMPLEXITY = ['Low','Medium','High'];
+  function dcExample(){
+    const g = (id,text)=>({id, text});
+    const it = (id,name,goalId,type,size,teams,glob,complexity,dollars,reach)=>({id,name,goalId,type,size,teams,global:glob,complexity,dollars,reach,call:'',callReason:''});
+    return {
+      isExample:true, quarterLabel:'Q1 2027 (example)', capacity:8, reservePct:10, decidedBy:'',
+      goals:[g('dcg1','Grow revenue from existing customers'), g('dcg2','Cut the cost of serving customers'), g('dcg3','Reduce security and compliance risk')],
+      items:[
+        it('dci1','Self-serve onboarding','dcg1','Product','M',2,false,'Medium','$1.2M',30),
+        it('dci2','Usage-based billing','dcg1','Product','L',3,false,'High','$2.5M',25),
+        it('dci3','Automate support triage','dcg2','Platform','M',2,false,'Medium','$600K',40),
+        it('dci4','SSO and audit logging','dcg3','Platform','M',2,true,'Medium','$1.5M',20),
+        it('dci5','Dark mode','','Product','S',1,false,'Low','$50K',10),
+        it('dci6','Rebuild reporting engine','dcg2','Platform','XL',3,false,'High','$900K',50)
+      ]
+    };
+  }
+  function ensureDecision(){
+    if(!STATE.decision) STATE.decision = dcExample();
+    const D = STATE.decision;
+    D.goals = D.goals || []; D.items = D.items || [];
+    D.capacity = Number(D.capacity)||0; D.reservePct = Math.max(0, Math.min(10, Number(D.reservePct)||0));
+    D.decidedBy = D.decidedBy || ''; D.quarterLabel = D.quarterLabel || '';
+  }
+  // ---- usage (on this device only) ----
+  function ensureUsage(){
+    const u = STATE.usage || {};
+    STATE.usage = {since: u.since || new Date().toISOString().slice(0,10), days: u.days || [],
+      counts: Object.assign({initiatives:0, copied:0, memos:0}, u.counts || {})};
+  }
+  function trackDay(){
+    if(!STATE || !STATE.usage) return;
+    const d = new Date().toISOString().slice(0,10);
+    if(STATE.usage.days.indexOf(d) < 0){ STATE.usage.days.push(d); if(STATE.usage.days.length > 400) STATE.usage.days = STATE.usage.days.slice(-400); saveState(); }
+  }
+  function usageSummaryText(){
+    const u = STATE.usage, active = u.counts.memos >= 1;
+    return ['PMO Agent Suite usage summary (made on this device; nothing was sent anywhere)',
+      'First used: '+u.since, 'Days active: '+u.days.length,
+      'Decision Check initiatives added: '+u.counts.initiatives,
+      'Decision memos completed (copied with a decider named): '+u.counts.memos,
+      'Active user by our definition: '+(active ? 'yes' : 'not yet'),
+      'No names, goals, amounts or program data are included.'].join('\n');
+  }
+  function renderUsage(){
+    const u = STATE.usage, active = u.counts.memos >= 1;
+    return `
+      <div class="pagehead"><h1>Usage (this device)</h1><p>What this browser has recorded about how the app was used, so you can choose to share it. It is kept only on this device; nothing is sent anywhere.</p></div>
+      <div class="card">
+        <table><tbody>
+          <tr><td style="width:300px;">First used</td><td style="font-family:var(--mono);">${escHtml(u.since)}</td></tr>
+          <tr><td>Days active</td><td style="font-family:var(--mono);">${u.days.length}</td></tr>
+          <tr><td>Decision Check initiatives added</td><td style="font-family:var(--mono);">${u.counts.initiatives}</td></tr>
+          <tr><td>Memos copied</td><td style="font-family:var(--mono);">${u.counts.copied}</td></tr>
+          <tr><td>Decision memos completed</td><td style="font-family:var(--mono);">${u.counts.memos}</td></tr>
+          <tr><td>Active user by our definition</td><td>${active ? '<span class="tag" style="color:var(--green);border-color:var(--green);">yes</span>' : '<span class="tag">not yet</span>'}</td></tr>
+        </tbody></table>
+        <div style="font-size:12px;color:var(--text-muted);line-height:1.6;margin-top:10px;max-width:760px;">An <strong>active user</strong> is someone who completes a decision memo: copies it with a decider's name entered. Opening the page does not count. The summary has no names, goals, amounts or program data.</div>
+      </div>
+      <div class="card">
+        <div style="font-family:var(--disp);font-weight:600;font-size:15px;margin-bottom:6px;">Share it if you want to</div>
+        <textarea id="usageText" readonly rows="8" style="font-family:var(--mono);font-size:12px;">${escHtml(usageSummaryText())}</textarea>
+        <div style="margin-top:8px;display:flex;gap:10px;align-items:center;"><button class="btn small" data-action="usage-copy">Copy summary</button><span id="usageMsg" style="font-size:12px;color:var(--text-faint);"></span></div>
+        <div style="font-size:12px;color:var(--text-faint);line-height:1.6;margin-top:10px;max-width:760px;">Honest limit: because nothing leaves your browser, the people who built this cannot count users automatically. A count only exists if someone chooses to send this summary on. A hosted counter would need a server, which this prototype does not have.</div>
+      </div>`;
+  }
+  // ---- scoring and the cut line ----
+  function dcScoreItem(it){
+    const goalOk = !!it.goalId && STATE.decision.goals.some(g=>g.id===it.goalId);
+    const plat = it.type==='Platform';
+    const n = Math.max(1, Math.min(5, parseInt(it.teams,10)||1));
+    const o = {id:it.id, name:it.name||'(unnamed)', scoreSource:'decision', size:it.size, teams:new Array(n).fill('t'), global:!!it.global,
+      complexity:it.complexity, okrTied: goalOk ? 'yes' : 'no', initiativeType: plat ? 'Platform' : 'Product', status:'', endDate:''};
+    if(plat){ o.revenueAtRisk = it.dollars; o.customersAtRiskPct = it.reach; } else { o.netNewRevenue = it.dollars; o.customerImpactPct = it.reach; }
+    return o;
+  }
+  function dcCompute(){
+    const D = STATE.decision;
+    const entries = D.items.map(it=>{
+      const p = dcScoreItem(it), sc = computeIntakeScore(p);
+      return {it, p, score: sc.score, tied: p.okrTied==='yes', effort: SIZE_POINTS[it.size]||1, dollars: tieKeys(p).dollars};
+    });
+    const bonus = bandBonuses(entries.filter(e=>e.tied).map(e=>({p:e.p, score:e.score})), DC_MAX);
+    entries.sort(rankCmp(bonus));
+    const usable = D.capacity * (1 - D.reservePct/100);
+    let cum = 0, cut = false;
+    entries.forEach((e,i)=>{
+      e.rank = i+1; e.bonus = bonus[e.p.id]||0;
+      if(!e.tied){ e.auto = 'deferred'; e.why = 'Not tied to a goal, so it is not ranked for funding'; e.byCut = false; }
+      else if(!cut && cum + e.effort <= usable + 1e-9){ e.auto = 'funded'; cum += e.effort; e.why = 'Fits within capacity'; }
+      else { cut = true; e.auto = 'deferred'; e.why = 'Below the cut line: capacity runs out'; e.byCut = true; }
+      const call = e.it.call;
+      e.final = call==='fund' ? 'funded' : call==='defer' ? 'deferred' : e.auto;
+      e.override = (call==='fund' && e.auto!=='funded') || (call==='defer' && e.auto!=='deferred');
+    });
+    const funded = entries.filter(e=>e.final==='funded');
+    const fundedEffort = funded.reduce((a,e)=>a+e.effort, 0);
+    const remaining = usable - fundedEffort;
+    const couldFit = entries.filter(e=>e.final==='deferred' && e.tied && e.it.call!=='defer' && e.effort <= remaining + 1e-9);
+    const goalStats = D.goals.map(g=>{
+      const mine = funded.filter(e=>e.it.goalId===g.id);
+      return {g, n: mine.length, pts: mine.reduce((a,e)=>a+e.effort,0), cand: entries.filter(e=>e.it.goalId===g.id).length};
+    });
+    return {entries, usable, fundedEffort, remaining, over: Math.max(0, fundedEffort - usable), couldFit, goalStats, funded,
+      deferred: entries.filter(e=>e.final==='deferred'), reserve: D.capacity - usable};
+  }
+  const dcN = n => String(Math.round(n*10)/10);
+  const dcPts = n => dcN(n)+(Number(n)===1 ? ' pt' : ' pts');
+  function dcValueText(e){ return e.dollars>0 ? tieMoney(e.dollars)+' '+(e.it.type==='Platform' ? 'at risk' : 'net new') : (String(e.it.dollars||'').trim() ? 'unreadable value' : 'no value'); }
+  function dcMemoText(c){
+    const D = STATE.decision;
+    const L = [];
+    L.push('DECISION MEMO: '+(D.quarterLabel||'This quarter'));
+    L.push('Decided by: '+(D.decidedBy.trim()||'(name not entered)')+'    Date: '+new Date().toISOString().slice(0,10));
+    L.push('Prepared with PMO Agent Suite, Decision Check (prototype). Scores come from a fixed rubric; people decide.');
+    L.push('');
+    L.push('CAPACITY');
+    L.push('Available '+dcN(D.capacity)+' size points; reserve '+D.reservePct+'% ('+dcN(c.reserve)+'); usable '+dcN(c.usable)+'.');
+    L.push('Funded '+dcN(c.fundedEffort)+' points: '+(c.over>0 ? 'OVER capacity by '+dcN(c.over)+' points.' : dcN(c.remaining)+' left.'));
+    L.push('');
+    L.push('FUNDED ('+c.funded.length+')');
+    if(!c.funded.length) L.push('- Nothing funded.');
+    c.funded.forEach((e,i)=>{ const g = D.goals.find(x=>x.id===e.it.goalId);
+      L.push((i+1)+'. '+e.p.name+' | goal: '+(g?g.text:'none')+' | score '+e.score+'/'+DC_MAX+(e.bonus?' (+'+dcN(e.bonus)+' top-band)':'')+' | '+dcValueText(e)+' | '+dcPts(e.effort)+(e.override?' | funded by decision, not by ranking':'')); });
+    L.push('');
+    L.push('DEFERRED ('+c.deferred.length+')');
+    if(!c.deferred.length) L.push('- Nothing deferred.');
+    c.deferred.forEach(e=>{ L.push('- '+e.p.name+': '+(e.it.call==='defer' ? 'deferred by decision' : e.why)+' ('+e.score+'/'+DC_MAX+', '+dcValueText(e)+', '+dcPts(e.effort)+')'); });
+    L.push('');
+    L.push('GOALS');
+    if(!c.goalStats.length) L.push('- No goals entered.');
+    c.goalStats.forEach(s=>{ L.push('- '+s.g.text+': '+(s.n ? s.n+' funded ('+dcN(s.pts)+' pts)' : (s.cand ? 'NO FUNDED INITIATIVE ('+s.cand+' candidate'+(s.cand>1?'s':'')+' deferred)' : 'NO CANDIDATE INITIATIVES'))); });
+    const ov = c.entries.filter(e=>e.override);
+    if(ov.length){
+      L.push('');
+      L.push('DECISIONS THAT DIFFER FROM THE RANKING');
+      ov.forEach(e=>{ L.push('- '+e.p.name+': '+(e.it.call==='fund' ? 'funded' : 'deferred')+' anyway. Reason: '+(String(e.it.callReason||'').trim()||'(none given)')); });
+    }
+    L.push('');
+    L.push('CAVEATS');
+    L.push('- Dollar and customer-reach figures are the team\u2019s own estimates; the ranking is only as good as they are.');
+    if(D.isExample) L.push('- This memo was made from the built-in example data. It is not a real decision.');
+    L.push('- The score covers size, team spread, global reach, complexity and value (dollars and customer reach); the maximum in this mode is '+DC_MAX+'.');
+    return L.join('\n');
+  }
+  function dcRankHtml(c){
+    if(!c.entries.length) return '<div class="empty-state">No initiatives yet. Add one above.</div>';
+    const tieRows = c.entries.map(e=>({p:e.p, score:e.score + e.bonus}));
+    let cutDrawn = false, rows = '';
+    c.entries.forEach((e,idx)=>{
+      if(!cutDrawn && e.byCut){ cutDrawn = true; rows += '<tr><td colspan="7" style="padding:6px 10px;background:var(--surface-2);color:var(--text-faint);font-family:var(--mono);font-size:10.5px;text-transform:uppercase;letter-spacing:0.04em;">\u2014 cut line: capacity runs out \u2014</td></tr>'; }
+      const tn = e.tied ? tieNote(tieRows, idx) : '';
+      const stat = e.final==='funded' ? '<span class="tag" style="color:var(--green);border-color:var(--green);">funded</span>' : '<span class="tag" style="color:var(--amber);border-color:var(--amber);">deferred</span>';
+      rows += `<tr>
+        <td class="pid">#${e.rank}</td>
+        <td>${escHtml(e.p.name)}${tn ? '<div style="font-size:11px;color:var(--text-faint);margin-top:2px;">'+escHtml(tn)+'</div>' : ''}${!e.tied ? '<div style="font-size:11px;color:var(--red);margin-top:2px;">Not tied to a goal</div>' : ''}</td>
+        <td style="font-family:var(--mono);font-size:12px;">${e.score}/${DC_MAX}${e.bonus ? '<div style="font-size:10.5px;color:var(--text-faint);">+'+dcN(e.bonus)+' top-band value</div>' : ''}</td>
+        <td style="font-size:12px;">${escHtml(dcValueText(e))}</td>
+        <td style="font-family:var(--mono);font-size:12px;">${dcPts(e.effort)}</td>
+        <td>${stat}<div style="font-size:11px;color:var(--text-faint);margin-top:2px;">${e.override ? 'Your call overrides the ranking' : escHtml(e.why)}</div></td>
+        <td style="min-width:170px;"><select data-dc-call="${e.it.id}"><option value=""${!e.it.call?' selected':''}>Follow the ranking</option><option value="fund"${e.it.call==='fund'?' selected':''}>Fund anyway</option><option value="defer"${e.it.call==='defer'?' selected':''}>Defer anyway</option></select>${e.it.call ? '<input data-dc-callreason="'+e.it.id+'" placeholder="Reason (goes in the memo)" value="'+escHtml(e.it.callReason||'')+'" style="margin-top:4px;">' : ''}</td>
+      </tr>`;
+    });
+    return `<div style="overflow-x:auto;"><table><thead><tr><th>#</th><th>Initiative</th><th>Score</th><th>Value</th><th>Effort</th><th>Result</th><th>Your call</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+  }
+  function dcSummaryHtml(c){
+    const D = STATE.decision;
+    const pct = D.capacity>0 ? Math.min(100, Math.round(c.fundedEffort / D.capacity * 100)) : 0;
+    const okCap = c.over<=0;
+    const goalRows = c.goalStats.map(s=>`<tr><td>${escHtml(s.g.text)}</td><td style="font-family:var(--mono);">${s.n} funded${s.n?' ('+dcN(s.pts)+' pts)':''}</td><td>${s.n ? '<span class="tag" style="color:var(--green);border-color:var(--green);">covered</span>' : s.cand ? '<span class="tag" style="color:var(--red);border-color:var(--red);">no funded initiative</span>' : '<span class="tag" style="color:var(--amber);border-color:var(--amber);">no candidates</span>'}</td></tr>`).join('');
+    const orphans = c.entries.filter(e=>!e.tied);
+    return `
+      <div class="grid2" style="gap:14px;align-items:start;margin-top:14px;">
+        <div class="card" style="margin:0;">
+          <div style="font-family:var(--disp);font-weight:600;font-size:15px;margin-bottom:6px;">Capacity check</div>
+          <div style="font-size:12.5px;color:var(--text-muted);margin-bottom:8px;">${dcN(D.capacity)} points available, ${D.reservePct}% held in reserve (${dcN(c.reserve)}), so ${dcN(c.usable)} usable. Funded: <strong>${dcN(c.fundedEffort)}</strong>.</div>
+          <div class="barwrap"><div class="bar" style="width:${pct}%;background:${okCap?'var(--green)':'var(--red)'};"></div></div>
+          <div style="margin-top:8px;font-size:12.5px;color:${okCap?'var(--green)':'var(--red)'};">${okCap ? 'Within capacity. '+dcN(c.remaining)+' points left.' : 'Over capacity by '+dcN(c.over)+' points. Your calls fund more than the team can carry.'}</div>
+          <div style="margin-top:8px;font-size:12px;color:var(--text-faint);">${c.couldFit.length ? 'Would still fit in what is left: '+c.couldFit.map(e=>escHtml(e.p.name)).join(', ')+'.' : 'Nothing deferred fits in what is left.'}</div>
+        </div>
+        <div class="card" style="margin:0;">
+          <div style="font-family:var(--disp);font-weight:600;font-size:15px;margin-bottom:6px;">Goal check</div>
+          ${c.goalStats.length ? '<table><tbody>'+goalRows+'</tbody></table>' : '<div class="empty-state">No goals yet. Add at least one above.</div>'}
+          ${orphans.length ? '<div style="margin-top:8px;font-size:12px;color:var(--red);">'+orphans.length+' initiative'+(orphans.length>1?'s are':' is')+' not tied to a goal: '+orphans.map(e=>escHtml(e.p.name)).join(', ')+'.</div>' : ''}
+        </div>
+      </div>
+      <div class="card" style="margin-top:14px;">
+        <div style="font-family:var(--disp);font-weight:600;font-size:15px;margin-bottom:6px;">Decision memo</div>
+        <div style="max-width:320px;margin-bottom:8px;"><label>Decided by (a name, so the memo says who owns it)</label><input id="dcDecidedBy" value="${escHtml(D.decidedBy)}" placeholder="Your name"></div>
+        <textarea id="dcMemo" readonly rows="22" style="font-family:var(--mono);font-size:12px;">${escHtml(dcMemoText(c))}</textarea>
+        <div style="margin-top:8px;display:flex;gap:10px;align-items:center;"><button class="btn" data-action="dck-copy-memo">Copy memo</button><span id="dcCopyMsg" style="font-size:12px;color:var(--text-faint);"></span></div>
+        <div style="font-size:11.5px;color:var(--text-faint);margin-top:8px;">A memo counts as completed when it is copied with a name entered. The memo is plain text so you can paste it into a doc or an email.</div>
+      </div>`;
+  }
+  function renderDecide(){
+    const D = STATE.decision;
+    const sel = (id, field, val, opts)=>'<select data-dc-item="'+id+'" data-dc-field="'+field+'" style="min-width:'+(field==='size'?72:field==='type'?98:96)+'px;">'+opts.map(o=>'<option value="'+o+'"'+(o===val?' selected':'')+'>'+o+'</option>').join('')+'</select>';
+    const goalSel = it=>'<select data-dc-item="'+it.id+'" data-dc-field="goalId"><option value="">(no goal)</option>'+D.goals.map(g=>'<option value="'+g.id+'"'+(g.id===it.goalId?' selected':'')+'>'+escHtml(clip(g.text,36))+'</option>').join('')+'</select>';
+    const itemRows = D.items.map(it=>`<tr>
+      <td style="min-width:150px;"><input data-dc-item="${it.id}" data-dc-field="name" value="${escHtml(it.name)}"></td>
+      <td style="min-width:140px;">${goalSel(it)}</td>
+      <td>${sel(it.id,'type',it.type,['Product','Platform'])}</td>
+      <td>${sel(it.id,'size',it.size,['S','M','L','XL','XXL'])}</td>
+      <td><input type="number" min="1" max="5" data-dc-item="${it.id}" data-dc-field="teams" value="${escHtml(it.teams)}" style="width:62px;"></td>
+      <td style="text-align:center;"><input type="checkbox" data-dc-item="${it.id}" data-dc-field="global" ${it.global?'checked':''} style="width:auto;"></td>
+      <td>${sel(it.id,'complexity',it.complexity,DC_COMPLEXITY)}</td>
+      <td><input data-dc-item="${it.id}" data-dc-field="dollars" value="${escHtml(it.dollars)}" placeholder="$1.2M" style="width:92px;"></td>
+      <td><input type="number" min="0" max="100" data-dc-item="${it.id}" data-dc-field="reach" value="${escHtml(it.reach)}" style="width:72px;"></td>
+      <td><button class="btn small ghost" data-action="dck-del-item" data-id="${it.id}" title="Remove">\u2715</button></td>
+    </tr>`).join('');
+    const c = dcCompute();
+    return `
+      <div class="pagehead"><h1>Decision Check</h1><p>Should we do this, now, with this team, and can we defend why? List your goals, your candidate initiatives and your capacity. It checks goals and capacity, ranks with a fixed rubric, and writes a one-page decision memo. People decide: you can overrule any result, and the memo records it. Rules only, no AI calls, and your data stays in this browser.</p></div>
+      ${D.isExample ? '<div class="card" style="border-color:var(--amber);"><strong style="color:var(--amber);">EXAMPLE DATA.</strong> <span style="font-size:13px;">These goals and initiatives are made up so you can see how it works. Edit them, or <button class="btn small" data-action="dck-blank">Start blank</button> <button class="btn small ghost" data-action="dck-example">Reset the example</button></span></div>' : '<div style="font-size:12px;color:var(--text-faint);margin-bottom:10px;"><button class="btn small ghost" data-action="dck-example">Load the example</button> <button class="btn small ghost" data-action="dck-blank">Clear everything</button></div>'}
+      <div class="card">
+        <div style="font-family:var(--disp);font-weight:600;font-size:15px;margin-bottom:6px;">1. Goals</div>
+        <div style="font-size:12.5px;color:var(--text-muted);margin-bottom:8px;">What the next quarter has to move. An initiative that is not tied to a goal is not ranked for funding.</div>
+        ${D.goals.length ? '<div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px;">'+D.goals.map(g=>'<span class="pillbtn" data-action="dck-del-goal" data-id="'+g.id+'" title="Remove this goal">'+escHtml(g.text)+' \u2715</span>').join('')+'</div>' : ''}
+        <div style="display:flex;gap:8px;max-width:620px;"><input id="dcGoalNew" placeholder="Add a goal, then press Enter"><button class="btn small" data-action="dck-add-goal">Add goal</button></div>
+      </div>
+      <div class="card">
+        <div style="font-family:var(--disp);font-weight:600;font-size:15px;margin-bottom:6px;">2. Capacity</div>
+        <div style="font-size:12.5px;color:var(--text-muted);margin-bottom:8px;">Effort is counted in size points: S = 1, M = 2, L = 3, XL = 4, XXL = 5. Enter what the team can carry this quarter in the same points. A reserve of up to 10% stays unallocated for work you cannot see yet.</div>
+        <div style="display:flex;gap:12px;flex-wrap:wrap;max-width:720px;">
+          <div style="flex:1;min-width:150px;"><label>Quarter or label</label><input data-dc-setting="quarterLabel" value="${escHtml(D.quarterLabel)}" placeholder="e.g. Q1 2027"></div>
+          <div style="width:150px;"><label>Capacity (size points)</label><input type="number" min="0" data-dc-setting="capacity" value="${escHtml(D.capacity)}"></div>
+          <div style="width:130px;"><label>Reserve % (max 10)</label><input type="number" min="0" max="10" data-dc-setting="reservePct" value="${escHtml(D.reservePct)}"></div>
+        </div>
+      </div>
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:6px;"><div style="font-family:var(--disp);font-weight:600;font-size:15px;">3. Candidate initiatives</div><button class="btn small" data-action="dck-add-item">Add an initiative</button></div>
+        <div style="font-size:12.5px;color:var(--text-muted);margin-bottom:8px;">Value is read from the dollar figure (net new revenue for Product, revenue at risk for Platform, such as $1.2M or 600K) and customer reach (the percent of customers affected, or at risk). These are your own estimates.</div>
+        ${D.items.length ? '<div style="overflow-x:auto;"><table><thead><tr><th>Name</th><th>Goal</th><th>Type</th><th>Size</th><th>Teams</th><th>Global</th><th>Complexity</th><th>Dollar value</th><th>Reach %</th><th></th></tr></thead><tbody>'+itemRows+'</tbody></table></div>' : '<div class="empty-state">No initiatives yet.</div>'}
+      </div>
+      <div class="card">
+        <div style="font-family:var(--disp);font-weight:600;font-size:15px;margin-bottom:6px;">4. Ranking and cut line</div>
+        <div id="dcRank">${dcRankHtml(c)}</div>
+      </div>
+      <div id="dcSummary">${dcSummaryHtml(c)}</div>
+      <div style="font-size:11.5px;color:var(--text-faint);margin-top:12px;line-height:1.6;">Direct link to this mode: add <span style="font-family:var(--mono);">#decision-check</span> to the page address. It then opens with only this tool and the usage page.</div>`;
+  }
+  function dcRefresh(){
+    const c = dcCompute();
+    const r = document.getElementById('dcRank'), s = document.getElementById('dcSummary');
+    if(r) r.innerHTML = dcRankHtml(c);
+    if(s) s.innerHTML = dcSummaryHtml(c);
+  }
+  function dcTouchExample(){}  // the example banner stays until the person starts blank, because the rest of the data is still the example
+  function dcSetItem(it, field, el){
+    let v = el.type==='checkbox' ? el.checked : el.value;
+    if(field==='teams') v = Math.max(1, Math.min(5, parseInt(v,10)||1));
+    else if(field==='reach') v = Math.max(0, Math.min(100, Number(v)||0));
+    it[field] = v;
+    dcTouchExample();
+  }
+  function dcCopyDone(msgId, ok){ const m = document.getElementById(msgId); if(m) m.textContent = ok ? 'Copied.' : 'Select the text and copy it (Ctrl or Cmd + C).'; }
+  function dcCopyText(text, taId, msgId){
+    const fallback = ()=>{ const ta = document.getElementById(taId); if(ta){ ta.focus(); ta.select(); } dcCopyDone(msgId, false); };
+    try{ if(navigator.clipboard && navigator.clipboard.writeText){ navigator.clipboard.writeText(text).then(()=>dcCopyDone(msgId, true)).catch(fallback); return; } }catch(e){}
+    fallback();
+  }
+  document.getElementById('app').addEventListener('change', function(e){
+    const t = e.target;
+    if(!t || !t.dataset || !STATE || !STATE.decision) return;
+    const D = STATE.decision;
+    if(t.dataset.dcItem){ const it = D.items.find(x=>x.id===t.dataset.dcItem); if(!it) return; dcSetItem(it, t.dataset.dcField, t); saveState(); dcRefresh(); }
+    else if(t.dataset.dcSetting){
+      const k = t.dataset.dcSetting;
+      if(k==='quarterLabel') D.quarterLabel = t.value;
+      else if(k==='capacity') D.capacity = Math.max(0, Number(t.value)||0);
+      else if(k==='reservePct') D.reservePct = Math.max(0, Math.min(10, Number(t.value)||0));
+      dcTouchExample(); saveState(); dcRefresh();
+    }
+    else if(t.dataset.dcCall){ const it = D.items.find(x=>x.id===t.dataset.dcCall); if(!it) return; it.call = t.value; if(!t.value) it.callReason = ''; dcTouchExample(); saveState(); dcRefresh(); }
+    else if(t.dataset.dcCallreason){ const it = D.items.find(x=>x.id===t.dataset.dcCallreason); if(!it) return; it.callReason = t.value; saveState(); dcRefresh(); }
+  });
+  document.getElementById('app').addEventListener('input', function(e){
+    const t = e.target;
+    if(t && t.id==='dcDecidedBy' && STATE && STATE.decision){
+      STATE.decision.decidedBy = t.value; dcTouchExample(); saveState();
+      const ta = document.getElementById('dcMemo'); if(ta) ta.value = dcMemoText(dcCompute());
+    }
+  });
+  document.getElementById('app').addEventListener('keydown', function(e){
+    if(e.key==='Enter' && e.target && e.target.id==='dcGoalNew'){ e.preventDefault(); dcAddGoal(); }
+  });
+  function dcAddGoal(){
+    const inp = document.getElementById('dcGoalNew'); const text = inp ? inp.value.trim() : '';
+    if(!text) return;
+    STATE.decision.goals.push({id:uid('dcg'), text}); dcTouchExample(); saveState(); render();
+    const n = document.getElementById('dcGoalNew'); if(n) n.focus();
+  }
+  function dcAction(action, el){
+    const D = STATE.decision;
+    if(action==='dck-add-goal'){ dcAddGoal(); }
+    else if(action==='dck-del-goal'){ D.goals = D.goals.filter(g=>g.id!==el.dataset.id); D.items.forEach(it=>{ if(it.goalId===el.dataset.id) it.goalId=''; }); dcTouchExample(); saveState(); render(); }
+    else if(action==='dck-add-item'){ D.items.push({id:uid('dci'), name:'New initiative', goalId:'', type:'Product', size:'M', teams:1, global:false, complexity:'Medium', dollars:'', reach:0, call:'', callReason:''}); STATE.usage.counts.initiatives++; dcTouchExample(); saveState(); render(); }
+    else if(action==='dck-del-item'){ D.items = D.items.filter(it=>it.id!==el.dataset.id); dcTouchExample(); saveState(); render(); }
+    else if(action==='dck-blank'){ STATE.decision = {isExample:false, quarterLabel:'', capacity:0, reservePct:10, decidedBy:'', goals:[], items:[]}; saveState(); render(); }
+    else if(action==='dck-example'){ STATE.decision = dcExample(); saveState(); render(); }
+    else if(action==='dck-copy-memo'){
+      const txt = dcMemoText(dcCompute());
+      STATE.usage.counts.copied++; if(D.decidedBy.trim()) STATE.usage.counts.memos++; saveState();
+      dcCopyText(txt, 'dcMemo', 'dcCopyMsg');
+    }
+    else if(action==='usage-copy'){ dcCopyText(usageSummaryText(), 'usageText', 'usageMsg'); }
+    else if(action==='dck-full-suite'){ UI.lite = false; UI.view = 'start'; try{ history.replaceState(null, '', location.pathname + location.search); }catch(e){} render(); }
+  }
+
   function render(){
+    trackDay();
     markVisited();
     const app = document.getElementById('app');
     let mainHtml = '';
@@ -4238,8 +4590,10 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
     else if(UI.view==='audit') mainHtml = renderAudit();
     else if(UI.view==='start') mainHtml = renderStart();
     else if(UI.view==='quarter') mainHtml = renderQuarterly();
+    else if(UI.view==='decide') mainHtml = renderDecide();
+    else if(UI.view==='usage') mainHtml = renderUsage();
 
-    app.innerHTML = `${renderRail()}<main>${mainHtml}<div class="footer-credit">PMO Agent Suite \u00b7 agents run on Claude \u00b7 built by Venkatesh Subramanyam</div></main>${renderTourOverlay()}`;
+    app.innerHTML = `${renderRail()}<main>${mainHtml}<div class="footer-credit">${UI.lite ? 'Decision Check (prototype) \u00b7 rules only, your data stays in this browser \u00b7 built by Venkatesh Subramanyam' : 'PMO Agent Suite \u00b7 agents run on Claude \u00b7 built by Venkatesh Subramanyam'}</div></main>${renderTourOverlay()}`;
     attachFormHandlers();
   }
 
@@ -4494,6 +4848,7 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
     const el = e.target.closest('[data-action]');
     if(!el) return;
     const action = el.dataset.action;
+    if(action.indexOf('dck-')===0 || action==='usage-copy'){ dcAction(action, el); return; }
     if(action==='nav'){ UI.view = el.dataset.view; UI.programId=null; render(); }
     else if(action==='toggle-layer'){ const p=rigorEntity(el.dataset.id); const r=getRigor(p); const before=rigorSnap(p); const l=el.dataset.layer; r.layers = r.layers.includes(l) ? r.layers.filter(x=>x!==l) : r.layers.concat([l]); audit({type:(getProgram(p.id)?'program':'intake'), entityId:p.id, entity:p.name, action:'Rigor input changed: stack layers', before, after:rigorSnap(p)}); saveState(); render(); }
     else if(action==='revert-rigor'){ const p=rigorEntity(el.dataset.id); const before=rigorSnap(p); getRigor(p).override=null; audit({type:(getProgram(p.id)?'program':'intake'), entityId:p.id, entity:p.name, action:'Rigor override reverted to meter', before, after:rigorSnap(p)}); saveState(); render(); }
@@ -4646,6 +5001,10 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
     if(!el || !el.classList) return;
     if(el.classList.contains('rigor-sel')){ const p=rigorEntity(el.dataset.rigorId); const before=rigorSnap(p); getRigor(p)[el.dataset.rigorField]=el.value; audit({type:(getProgram(p.id)?'program':'intake'), entityId:p.id, entity:p.name, action:'Rigor input changed: '+el.dataset.rigorField, before, after:rigorSnap(p)}); saveState(); render(); }
     else if(el.classList.contains('rigor-slider')){ const p=rigorEntity(el.dataset.rigorId); const r=getRigor(p); const before=rigorSnap(p); const lvl=RIGOR_LEVELS[Number(el.value)]; const computed=computeRigor(Object.assign({}, p, {rigor:Object.assign({}, r, {override:null})})).computed; r.override = (lvl===computed) ? null : lvl; audit({type:'program', entityId:p.id, entity:p.name, action: r.override ? 'Rigor override: leader set '+lvl : 'Rigor override cleared', before, after:rigorSnap(p)}); saveState(); render(); }
+  });
+
+  window.addEventListener('hashchange', function(){
+    if(STATE && location.hash==='#decision-check'){ UI.lite = true; UI.view = 'decide'; UI.tour = null; render(); }
   });
 
   loadState();
