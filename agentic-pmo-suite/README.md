@@ -9,6 +9,7 @@
 | | What it is | Read time |
 |---|---|---|
 | 🚀 **[Quick Start (PDF)](Agentic-PMO-Suite-Quick-Start.pdf)** | One page: your first 15 minutes, in order, starting with the Portfolio Diagnosis, with what you should see at each step | 2 min |
+| 🎬 **[Demo video (MP4)](Agentic-PMO-Suite-Demo.mp4)** | About 4 minutes, sample data, with a synthetic voice-over and captions. The same walkthrough plays inside the app under Ask the Guide | 4 min |
 | 📄 **[Overview (PDF)](Agentic-PMO-Suite-Overview.pdf)** | One page: what the suite does, capability by capability, and why each matters | 2 min |
 | 🗺️ **[PfMO Function Map (PDF)](PfMO-Function-Map.pdf)** | One page: the 14 standard Portfolio Management Office functions, mapped against what this prototype covers today | 2 min |
 | 🧭 **[Path to Product (PDF)](Agentic-PMO-Path-to-Product.pdf)** | One page: the seven gaps between this prototype and a production tool, and a phased plan with exit gates | 2 min |
