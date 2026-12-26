@@ -4756,7 +4756,7 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
     {id:'usage', t:"Can the author see how many people use it?", kw:["usage","analytics","count","tracking","telemetry","active users","metrics"],
      a:"No. Nothing is sent anywhere, so usage cannot be counted automatically. The Usage page shows this device's own counts and builds a summary you can copy and send if you choose.", go:{view:'usage', label:"Open Usage"}},
     {id:'feedback', t:"How do I give feedback?", kw:["feedback","suggest","bug","issue","contact","comment","improve","report"],
-     a:"Send it to whoever shared this link with you. Notes on what the diagnosis got wrong or missed on your own kind of portfolio are the most useful.", go:null}
+     a:"Send it to its builder, Venkatesh Subramanyam (csvenky@gmail.com). Notes on what the diagnosis got wrong or missed on your own kind of portfolio are the most useful.", go:null}
   ];
   const GD_CHIPS = ["Where do I start?", "How does the Portfolio Diagnosis work?", "How is a request scored?", "Do I need AI or an API key?", "Where is my data stored?", "What is built and what is not?"];
 
@@ -4796,7 +4796,7 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
           </div></div>`;
       }
       return `<div class="card" style="margin-bottom:10px;"><div style="font-size:11.5px;color:var(--text-faint);margin-bottom:4px;">You asked: ${escHtml(x.q)}</div>
-        <div style="font-size:13px;line-height:1.55;">I do not have an answer for that. I only answer from a fixed set of topics, and I would rather say so than guess. Try one of these, or send the question to whoever shared this link.</div>
+        <div style="font-size:13px;line-height:1.55;">I do not have an answer for that. I only answer from a fixed set of topics, and I would rather say so than guess. Try one of these, or send the question to its builder, Venkatesh Subramanyam (csvenky@gmail.com).</div>
         <div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap;">${GD_KB.slice(0,8).map(m=>`<button class="btn ghost small" data-action="gd-chip" data-q="${escHtml(m.t)}">${escHtml(m.t)}</button>`).join('')}</div></div>`;
     }).join('');
     const voiceOk = typeof window.speechSynthesis !== 'undefined';
@@ -4815,7 +4815,7 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
         <div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap;">${GD_CHIPS.map(c=>`<button class="btn ghost small" data-action="gd-chip" data-q="${escHtml(c)}">${escHtml(c)}</button>`).join('')}</div>
       </div>
       ${ans}
-      <p style="font-size:12px;color:var(--text-faint);">Questions it could not answer are not recorded or sent anywhere. Tell whoever shared this link what was missing.</p>`;
+      <p style="font-size:12px;color:var(--text-faint);">Questions it could not answer are not recorded or sent anywhere. Tell the builder, Venkatesh Subramanyam (csvenky@gmail.com), what was missing.</p>`;
   }
 
   /* narrated demo */
