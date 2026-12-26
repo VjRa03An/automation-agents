@@ -169,7 +169,8 @@
   const QUALITY_DIMENSIONS = ['Usability','Maintainability','Reliability','Availability'];
   const SCORE_THRESHOLD = 12;
   const MAX_ALLOCATION_RATIO = 0.8;
-  function effectiveCap(t){ return Math.round(t.capacityPct * MAX_ALLOCATION_RATIO); }
+  // Allocatable capacity: 80% of stated capacity, less any non-project load (coaching, support, firefighting) entered for the TPM.
+  function effectiveCap(t){ return Math.max(0, Math.round(t.capacityPct * MAX_ALLOCATION_RATIO) - (Number(t.otherLoadPct)||0)); }
 
   function parseRevenue(str){
     if(!str) return 0;
@@ -568,6 +569,7 @@
       STATE = seedState(); fresh = true;
     }
     ensureDemoRefresh();
+    ensureCapacityDemo();
     (STATE.programs||[]).forEach(ensureGateData);
     (STATE.programs||[]).forEach(ensureFinancials);
     (STATE.programs||[]).forEach(ensureChangeData);
@@ -599,6 +601,103 @@
     });
     return sum;
   }
+
+  // ---------------- Capacity truth: readiness, skills, key-person, decision blockers ----------------
+  // Rule-based. A start can be approved on score and still not be ready: the TPM may not be free, or a scarce
+  // skill outside the PMO (a developer, an IT specialist) may be booked. Nothing here blocks a decision; it says when
+  // the work could realistically start. Inputs (skills, non-project load, booked-until) are typed in by people.
+  const SIZE_NEED = {S:15, M:25, L:35, XL:50};
+  const BLOCKER_STALE_DAYS = 7;
+  function sameSkill(a,b){ const x = String(a||'').trim().toLowerCase(); return x!=='' && x===String(b||'').trim().toLowerCase(); }
+  function tpmHasSkill(t, skill){ return (t.skills||[]).some(x=>sameSkill(x, skill)); }
+  function capSpans(){
+    const nowIdx = monthIdx(todayStr());
+    return STATE.programs.filter(p=>p.phase!=='Closed' && (p.tpmAllocations||[]).length).map(p=>{
+      const s0 = monthIdx(p.startDate), e0 = monthIdx(p.endDate);
+      const overdue = e0!==null && e0 < nowIdx;
+      return {p, s:s0, e:(e0===null?null:(overdue?nowIdx:e0)), overdue, undated:(s0===null && e0===null)};
+    });
+  }
+  function readiness(item){
+    const nowIdx = monthIdx(todayStr()), skill = String(item.needsSkill||'').trim();
+    const R = {skill, month:nowIdx, unknown:false, ready:true, lines:[]};
+    const isProg = !!getProgram(item.id);
+    if(isProg && (item.tpmAllocations||[]).length){
+      R.lines.push('TPM: already staffed ('+item.tpmAllocations.map(a=>{ const t = getTpm(a.tpmId); return (t?t.name:'TPM')+' '+a.pct+'%'; }).join(', ')+').');
+    } else {
+      const need = SIZE_NEED[item.size] || 25;
+      const cands = STATE.tpms.filter(t=>!skill || tpmHasSkill(t, skill));
+      if(!cands.length){ R.unknown = true; R.lines.push('TPM: no one on the roster has the skill "'+skill+'".'); }
+      else {
+        const spans = capSpans(); let best = null, blockers = [];
+        cands.forEach(t=>{
+          const n = nextCapacity(t, effectiveCap(t), spans, nowIdx, need);
+          if(n.month===null){ blockers = blockers.concat(n.blockers||[]); }
+          else if(best===null || n.month<best.month){ best = {month:n.month, t:t.name}; }
+        });
+        if(best){ R.month = Math.max(R.month, best.month); R.lines.push('TPM: '+best.t+' has '+need+'% free '+(best.month<=nowIdx?'now':'from '+monthLabel(best.month))+'.'); }
+        else { R.unknown = true; const u = blockers.filter((v,i,a)=>a.indexOf(v)===i); R.lines.push('TPM: no one with '+(skill?'the skill "'+skill+'"':'room')+' is free until '+(u.length?u.join(', ')+' close'+(u.length===1?'s':''):'allocations change')+'.'); }
+      }
+    }
+    if(skill){
+      const rs = (STATE.scarce||[]).filter(r=>sameSkill(r.skill, skill));
+      if(rs.length){
+        const free = rs.map(r=>{ const m = monthIdx(r.bookedUntil); return {r, m:(m===null?nowIdx:m+1)}; }).sort((a,b)=>a.m-b.m)[0];
+        if(free.m>nowIdx){ R.month = Math.max(R.month, free.m); R.lines.push(free.r.name+' is booked until '+monthLabel(free.m-1)+'.'); }
+        else R.lines.push(free.r.name+' is free.');
+      }
+    }
+    R.ready = !R.unknown && R.month<=nowIdx;
+    R.summary = R.unknown ? 'Cannot be staffed yet' : (R.ready ? 'Ready to start now' : 'Not ready until '+monthLabel(R.month));
+    return R;
+  }
+  function readinessHtml(item){
+    if(!item) return '';
+    const R = readiness(item);
+    const c = R.ready ? 'var(--green)' : (R.unknown ? 'var(--red)' : 'var(--amber)');
+    return `<div style="margin-top:6px;"><span class="tag" style="color:${c};border-color:${c};">${escHtml(R.summary)}</span></div>
+      <div style="font-size:11.5px;color:var(--text-faint);margin-top:4px;line-height:1.5;">${R.lines.map(escHtml).join('<br>')}${R.skill?'':'<br>No skill set on this item, so only TPM room was checked.'}</div>`;
+  }
+  function keyPersonFlags(){
+    const flags = [], demand = {};
+    const add = (name, skill)=>{ const k = String(skill||'').trim(); if(!k) return; const key = k.toLowerCase(); demand[key] = demand[key] || {skill:k, names:[]}; demand[key].names.push(name); };
+    STATE.programs.filter(p=>p.phase!=='Closed').forEach(p=>add(p.name, p.needsSkill));
+    (STATE.intake||[]).filter(i=>i.status==='pending').forEach(i=>add(i.name, i.needsSkill));
+    Object.keys(demand).forEach(k=>{
+      const d = demand[k]; if(d.names.length<2) return;
+      const holders = STATE.tpms.filter(t=>tpmHasSkill(t, d.skill));
+      if(holders.length===1) flags.push({kind:'sole', t:holders[0], skill:d.skill, names:d.names});
+      else if(!holders.length) flags.push({kind:'none', skill:d.skill, names:d.names});
+    });
+    STATE.tpms.forEach(t=>{
+      const n = STATE.programs.filter(p=>p.phase!=='Closed' && (p.tpmAllocations||[]).some(a=>a.tpmId===t.id)).length;
+      if(n>=3) flags.push({kind:'many', t, count:n});
+    });
+    return flags;
+  }
+  function keyPersonText(f){
+    const oth = f.t && Number(f.t.otherLoadPct)>0 ? ' and already carries '+f.t.otherLoadPct+'% non-project load' : '';
+    if(f.kind==='sole') return f.t.name+' is the only TPM with "'+f.skill+'", which '+f.names.length+' items need ('+f.names.join(', ')+')'+oth+'. Losing or overloading one person stalls all of them.';
+    if(f.kind==='none') return 'No TPM has "'+f.skill+'", which '+f.names.length+' items need ('+f.names.join(', ')+').';
+    return f.t.name+' carries '+f.count+' open programs'+oth+'.';
+  }
+  function openBlockers(p){ return (p.blockers||[]).filter(b=>!b.resolved); }
+  function blockerAge(b){ return Math.max(0, Math.round((new Date(todayStr()+'T00:00:00Z') - new Date(String(b.since)+'T00:00:00Z'))/86400000)); }
+  function noPromisePrograms(){ return STATE.programs.filter(p=>p.phase!=='Closed' && !benefitDefs(p).some(d=>d.promised>0)); }
+  function ensureCapacityDemo(){
+    if(STATE.capSeeded) return;
+    STATE.capSeeded = true;
+    const tn = n => STATE.tpms.find(t=>t.name===n), byName = pre => STATE.programs.find(q=>(q.name||'').indexOf(pre)===0);
+    if(tn('VS')){ tn('VS').otherLoadPct = 15; tn('VS').skills = ['Data migration','Platform']; }
+    if(tn('PR')) tn('PR').skills = ['Customer portal','Reporting'];
+    if(tn('MT')) tn('MT').skills = ['Compliance','Customer portal'];
+    const set = (pre, skill)=>{ const q = byName(pre); if(q && !q.needsSkill) q.needsSkill = skill; return q; };
+    const atlas = set('Atlas','Data migration'); set('Nova','Backend'); set('Helix','Compliance'); set('Beacon','Reporting');
+    if(atlas && !atlas.blockers) atlas.blockers = [{id:uid('bk'), what:'Choose the API gateway vendor', owner:'Finance lead', since:addDays(todayStr(), -21), resolved:''}];
+    const au = (STATE.intake||[]).find(i=>/aurora/i.test(i.name)); if(au && !au.needsSkill) au.needsSkill = 'Data migration';
+    if(!STATE.scarce) STATE.scarce = [{id:uid('sc'), name:'Backend developer (shared)', skill:'Backend', bookedUntil:'2027-03'}];
+  }
+
   function suggestedTpmId(){
     let best = null, bestRemaining = -Infinity;
     STATE.tpms.forEach(t=>{
@@ -831,7 +930,7 @@ Overall RAG status: ${p.status.toUpperCase()}
 Timeline: ${p.startDate || 'TBD'} to ${p.endDate || 'TBD'}
 Budget: ${p.budget || 'TBD'}
 ${financialSnapshotLine(p)}Assigned TPM(s): ${allocs}
-Target Date: ${p.targetDate || 'TBD'}`;
+Target Date: ${p.targetDate || 'TBD'}${openBlockers(p).length ? '\nOpen decisions holding up work: '+openBlockers(p).map(b=>b.what+' (owner: '+b.owner+', waiting '+blockerAge(b)+' days)').join('; ') : ''}`;
   }
 
   function buildPrompt(p, type){
@@ -1904,6 +2003,7 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
     if(V.csat.n) L.push('CSAT change: '+(V.csat.ac>0?'+':'')+V.csat.ac+' points measured against '+(V.csat.pr>0?'+':'')+V.csat.pr+' promised, summed over '+V.csat.n+' program'+(V.csat.n===1?'':'s')+'.');
     L.push('');
     V.rows.forEach(x=>{ L.push('- '+x.p.name+': '+(x.b.overall===null?'no comparison yet':(x.b.overall+'% realized ('+x.b.status.t+')'+((!x.b.cp3 && !x.b.cp6)?', interim, not counted in the totals':'')))+'; launched '+(x.p.launchDate||'date not set')+'; 3-month '+x.b.st3.t+'; 6-month '+x.b.st6.t+'.'); });
+    const np2 = noPromisePrograms(); if(np2.length) L.push('\nNo promised value recorded: '+np2.map(x=>x.name).join('; ')+'.');
     if(V.behind.length) L.push('\nBehind promise: '+V.behind.join('; ')+'. Review their intake estimates before the next funding round.');
     L.push('\nPrepared with Portfolio Northstar (prototype). Numbers are the team\u2019s own entries.');
     return L.join('\n');
@@ -1939,6 +2039,8 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
     const notes = [];
     if(V.acc!==null) notes.push('Across '+V.nScored+' program'+(V.nScored===1?'':'s')+' with a measurement, '+V.acc+'% of the promised value was realized on average.'+(V.acc<BEN_REALIZED?' That is below the '+BEN_REALIZED+'% line, so treat intake estimates with some caution until more programs have been measured.':''));
     if(V.behind.length) notes.push('Behind promise (under '+BEN_PARTIAL+'%): '+V.behind.map(escHtml).join(', ')+'. Review their intake estimates before the next funding round.');
+    const np = noPromisePrograms();
+    if(np.length) notes.push(np.length+' of '+STATE.programs.filter(q=>q.phase!=='Closed').length+' active programs have no promised value recorded ('+np.map(x=>escHtml(x.name)).join(', ')+'). With no promise there is nothing to measure later.');
     if(V.due.length) notes.push('Readings due and not recorded: '+V.due.map(d=>escHtml(d.name)+' ('+d.which+')').join(', ')+'.');
     if(V.notLaunched) notes.push(V.notLaunched+' program'+(V.notLaunched===1?' is':'s are')+' not launched yet, so there is nothing to measure.');
     const txt = valueText(V);
@@ -2248,9 +2350,10 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
       {sec:'1 \u00b7 Prepare: AI drafts from your input'},
       {key:'intake', label:'Intake'},
       {key:'programs', label:'Programs'},
-      {sec:'2 \u00b7 Score: fixed rubrics'},
+      {sec:'2 \u00b7 Score: rubrics and capacity'},
       {key:'rigor', label:'Rigor Meter'},
       {key:'priority', label:'Priority Ranking'},
+      {key:'team', label:'TPM Team'},
       {key:'tracker', label:'Portfolio Tracker'},
       {sec:'3 \u00b7 Decide: rules, people approve'},
       {key:'diagnose', label:'Portfolio Diagnosis'},
@@ -2260,7 +2363,6 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
       {sec:'4 \u00b7 Realize value after launch'},
       {key:'value', label:'Value Realization'},
       {sec:'Admin'},
-      {key:'team', label:'TPM Team'},
       {key:'audit', label:'Audit Log'},
       {key:'usage', label:'Usage (this device)'},
       {key:'roadmap', label:'Roadmap & Scope'},
@@ -3862,6 +3964,7 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
               i.triage ? `<div class="artifact-body">${window.marked ? marked.parse(i.triage) : i.triage}</div>` :
               `<div class="empty-state">No assessment yet \u2014 run the agent to score this request.</div>`}
 
+            <div style="display:flex;gap:10px;align-items:flex-end;margin-top:14px;"><div style="flex:1;max-width:320px;"><label>Needs skill (capacity check)</label><input id="isk_${i.id}" value="${escHtml(i.needsSkill||'')}" placeholder="e.g. Data migration"></div><button class="btn small ghost" data-action="intake-skill" data-id="${i.id}">Save</button></div>
             <h4 style="margin:18px 0 8px;font-family:var(--disp);font-size:12.5px;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.03em;">PMO Override ${sourceBadge} ${revertBtn}</h4>
             <form id="scoreForm" data-id="${i.id}">
               <div class="grid2">
@@ -3948,23 +4051,36 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
 
   function renderTeam(){
     const rows = STATE.tpms.map(t=>{
-      const load = tpmLoad(t.id);
-      const cap = effectiveCap(t);
-      const over = load > cap;
+      const load = tpmLoad(t.id), cap = effectiveCap(t), over = load > cap;
       return `<tr>
-        <td>${t.name}</td>
+        <td>${escHtml(t.name)}</td>
         <td style="font-family:var(--mono);font-size:12px;">${t.capacityPct}%</td>
+        <td><input id="tpmO_${t.id}" type="number" min="0" max="100" value="${Number(t.otherLoadPct)||0}" style="width:70px;"></td>
         <td style="font-family:var(--mono);font-size:12px;color:var(--text-muted);">${cap}%</td>
         <td style="font-family:var(--mono);font-size:12px;${over?'color:var(--red);':'color:var(--text-muted);'}">${load}%${over?' \u2014 over cap':''}</td>
-        <td><span class="pillbtn" data-action="delete-tpm" data-id="${t.id}">remove</span></td>
+        <td><input id="tpmS_${t.id}" value="${escHtml((t.skills||[]).join(', '))}" placeholder="e.g. ERP, Data migration" style="min-width:190px;"></td>
+        <td style="white-space:nowrap;"><span class="pillbtn" data-action="tpm-save" data-id="${t.id}">save</span> <span class="pillbtn" data-action="delete-tpm" data-id="${t.id}">remove</span></td>
       </tr>`;
-    }).join('') || `<tr><td colspan="5"><div class="empty-state">No TPMs added.</div></td></tr>`;
-
+    }).join('') || `<tr><td colspan="7"><div class="empty-state">No TPMs added.</div></td></tr>`;
+    const kp = keyPersonFlags();
+    const kpHtml = kp.length ? '<ul style="margin:0;padding-left:18px;font-size:13px;line-height:1.7;">'+kp.map(f=>'<li>'+escHtml(keyPersonText(f))+'</li>').join('')+'</ul>' : '<div style="font-size:13px;color:var(--text-faint);">No one is flagged. A person is flagged when they are the only TPM with a skill that two or more items need, or when they carry three or more open programs.</div>';
+    const sc = (STATE.scarce||[]).map(r=>`<tr><td>${escHtml(r.name)}</td><td>${escHtml(r.skill)}</td><td style="font-family:var(--mono);font-size:12px;">${escHtml(r.bookedUntil||'')}</td><td><span class="pillbtn" data-action="scarce-del" data-id="${r.id}">remove</span></td></tr>`).join('') || `<tr><td colspan="4" style="color:var(--text-faint);">None listed.</td></tr>`;
     return `
-      <div class="pagehead"><h1>TPM Team</h1><p>Roster and capacity used for portfolio allocation checks. Allocations above ${Math.round(MAX_ALLOCATION_RATIO*100)}% of stated capacity trigger a warning and need explicit confirmation, to preserve buffer.</p></div>
+      <div class="pagehead"><h1>TPM Team</h1><p>Roster and capacity used for portfolio allocation checks. The cap is ${Math.round(MAX_ALLOCATION_RATIO*100)}% of stated capacity, less the non-project load you enter (coaching, support, firefighting). Allocations above it trigger a warning and need explicit confirmation. Skills let the Portfolio Diagnosis say when a start is realistically ready.</p></div>
       <div class="card">
-        <table><thead><tr><th>Name</th><th>Capacity</th><th>Max Alloc (${Math.round(MAX_ALLOCATION_RATIO*100)}%)</th><th>Current Load</th><th></th></tr></thead>
+        <table><thead><tr><th>Name</th><th>Capacity</th><th>Non-project load %</th><th>Allocatable cap</th><th>Current load</th><th>Skills</th><th></th></tr></thead>
         <tbody>${rows}</tbody></table>
+      </div>
+      <div class="card">
+        <h3 style="margin-top:0;font-family:var(--disp);font-size:14px;">Key-person risk</h3>
+        ${kpHtml}
+      </div>
+      <div class="card formcard">
+        <h3 style="margin-top:0;font-family:var(--disp);font-size:14px;">Scarce people outside the PMO</h3>
+        <div style="font-size:12px;color:var(--text-muted);margin-bottom:8px;">A developer or specialist that several programs wait on. Say what they are booked until, so a start that needs them shows when it can really begin.</div>
+        <table><thead><tr><th>Who</th><th>Skill</th><th>Booked until</th><th></th></tr></thead><tbody>${sc}</tbody></table>
+        <div class="grid2" style="margin-top:10px;"><div><label>Who</label><input id="scName" placeholder="e.g. Backend developer"></div><div><label>Skill</label><input id="scSkill" placeholder="e.g. Backend"></div></div>
+        <div class="grid2"><div><label>Booked until</label><input id="scUntil" type="month"></div><div style="display:flex;align-items:flex-end;"><button class="btn small" data-action="scarce-add">Add</button></div></div>
       </div>
       <div class="card formcard">
         <h3 style="margin-top:0;font-family:var(--disp);font-size:14px;">Add TPM</h3>
@@ -3989,7 +4105,7 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
     {fn:'Demand & Intake Management', owns:'Captures new work requests in a consistent format and triages them before they compete for resources.', status:'Built', proto:'Structured intake form; an Intake Agent drafts the problem statement, checks value-prop quality, assesses OKR fit. Voice/transcript capture included. A rule-based word-match check flags possible overlap with existing programs and other requests for a person to review.'},
     {fn:'Prioritization & Selection', owns:'Ranks competing investments against a defensible, repeatable method instead of politics or recency.', status:'Built', proto:'Fixed rubric (OKR gate, size, team spread, complexity, 9-pt value score), with equally-weighted tracks for revenue-generating vs. reliability/infra work. Equal scores are ordered by likely business value (dollar value, value per size point, then risk and end date), with the reason shown, and programs within 2 points of the maximum are spread by dollar value (up to +2 ranking points) so the cap does not hide differences. A free, rules-only Decision Check mode (goals, capacity, ranking, one-page memo) runs the same rubric on a team\u2019s own list. A cut-line what-if shows what funding more or fewer programs frees and costs, and a rule-based rebalance meter flags when a stronger request, drift, cost trend or other signal suggests a rebalance; a person decides, with a recorded cause. An in-app Ask the Guide answers onboarding questions from fixed topics and plays a narrated demo using the browser\u2019s own voice (no AI call). A one-page Rebalance Report joins the rebalance record, the Decision Check and the decision log. A rules-only Portfolio Diagnosis lists the programs to focus on first and proposes at most 3 stops and 3 starts, which a named approver must record.'},
     {fn:'Program Artifact Standards', owns:'Defines and enforces a consistent shape for charters, plans, status reports, etc. across every program.', status:'Built', proto:'Seven agents (Charter, Plan, Status, Risk Register, Dependency Tracker, OKR Report, Landing Page), each against a fixed template, grounded in shared context.'},
-    {fn:'Resource & Capacity Management', owns:'Tracks who/what is allocated where, and prevents silent over-commitment of scarce delivery capacity.', status:'Partial', proto:"Allocations above 80% of a TPM's capacity trigger a warning and need explicit confirmation (a hard block is not built; confirmed exceptions are logged). A month-by-month TPM heat map with a next-available date is built from program dates. An exploration reserve (up to 10% of capped capacity) is a planning guideline that warns, not blocks. Engineering and budget capacity aren't modeled."},
+    {fn:'Resource & Capacity Management', owns:'Tracks who/what is allocated where, and prevents silent over-commitment of scarce delivery capacity.', status:'Partial', proto:"Allocations above 80% of a TPM's capacity trigger a warning and need explicit confirmation (a hard block is not built; confirmed exceptions are logged). A month-by-month TPM heat map with a next-available date is built from program dates. An exploration reserve (up to 10% of capped capacity) is a planning guideline that warns, not blocks. Non-project load (coaching, support) can be entered per TPM and counts against the cap. TPM skills and a list of scarce people outside the PMO (with booked-until dates) feed a ready-to-start check on proposed starts and a key-person flag. All of it is typed in by people, not read from a resource-management or HR tool, and budget capacity isn't modeled."},
     {fn:'Risk, Issue & Knowledge Management', owns:'Surfaces and mitigates risk, and carries lessons from past programs forward instead of relearning them.', status:'Partial', proto:'Per-program risk register plus a seeded pattern library matched from prior programs \u2014 not yet fed by a live, closed-loop post-mortem process.'},
     {fn:'Dependency Management', owns:'Tracks what one program needs from another, and sequences work accordingly.', status:'Partial', proto:"Tracked within each program; no system-enforced graph linking one program's dependency to another's actual deliverable."},
     {fn:'Portfolio Reporting & Rollups', owns:'Gives leadership one aggregate view of portfolio health, not a dozen separate decks.', status:'Partial', proto:'A tracker shows per-program RAG/budget/TPM load, plus an OKR alignment rollup (% tied, % tied and metrics-consistent, budget by OKR, flagged mismatches). Financials roll up here too. No exportable reports yet.'},
@@ -4174,6 +4290,19 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
             </div>
             <button class="btn small" type="submit">Add Allocation</button>
           </form>
+        </div>
+        <div class="card formcard">
+          <h3 style="margin-top:0;font-family:var(--disp);font-size:14px;">Capacity needs</h3>
+          <div style="font-size:12px;color:var(--text-muted);margin-bottom:8px;">The skill this program needs. The Portfolio Diagnosis uses it to say when a start is realistically ready.</div>
+          <div style="display:flex;gap:10px;align-items:flex-end;"><div style="flex:1;max-width:320px;"><label>Needs skill</label><input id="pgSkill" value="${escHtml(p.needsSkill||'')}" placeholder="e.g. Backend"></div><button class="btn small ghost" data-action="prog-skill-save">Save</button></div>
+          ${p.phase==='Closed' ? '' : readinessHtml(p)}
+        </div>
+        <div class="card formcard">
+          <h3 style="margin-top:0;font-family:var(--disp);font-size:14px;">Waiting on a decision</h3>
+          <div style="font-size:12px;color:var(--text-muted);margin-bottom:8px;">Record the real reason work is held. A decision open more than ${BLOCKER_STALE_DAYS} days adds to this program's attention in the Portfolio Diagnosis and is passed to the Status Report agent.</div>
+          <table><tbody>${(p.blockers||[]).map(b=>`<tr><td>${escHtml(b.what)}</td><td style="color:var(--text-muted);font-size:12.5px;">${escHtml(b.owner)}</td><td style="font-family:var(--mono);font-size:12px;">${b.resolved ? 'resolved '+escHtml(b.resolved) : 'waiting '+blockerAge(b)+' days'}</td><td>${b.resolved ? '' : `<span class="pillbtn" data-action="blocker-resolve" data-id="${b.id}">resolved</span>`}</td></tr>`).join('') || `<tr><td style="color:var(--text-faint);">No decision is holding this program up.</td></tr>`}</tbody></table>
+          <div class="grid2" style="margin-top:10px;"><div><label>Decision needed</label><input id="bkWhat" placeholder="e.g. Choose the vendor"></div><div><label>Owner</label><input id="bkOwner" placeholder="Who must decide"></div></div>
+          <div class="grid2"><div><label>Waiting since</label><input id="bkSince" type="date" value="${todayStr()}"></div><div style="display:flex;align-items:flex-end;"><button class="btn small" data-action="blocker-add">Add</button></div></div>
         </div>
       `;
     } else if(UI.tab==='financials'){
@@ -4392,7 +4521,7 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
       <div class="card">
         <div style="font-family:var(--mono);font-size:10.5px;color:var(--amber);letter-spacing:0.04em;margin-bottom:8px;">WORK IN PROGRESS \u2014 PROTOTYPE</div>
         <div style="font-size:13.5px;line-height:1.6;max-width:760px;">
-          Portfolio Northstar, an AI-enabled PMO, does one job: it diagnoses the portfolio, says where to focus, and says whether and what to rebalance, while people keep every decision. The flow: people give the input and AI drafts the documents (charters, plans, status reports, risk registers, intake triage and suggested scores); fixed rubrics score the work; rules decide and a named person approves; and 3 to 6 months after launch the value delivered is checked against what was promised. The sample programs are made up, and the Roadmap & Scope tab says plainly what is and is not built.
+          Portfolio Northstar, an AI-enabled PMO, does one job: it diagnoses the portfolio, says where to focus, and says whether and what to rebalance, while people keep every decision. The flow: people give the input and AI drafts the documents (charters, plans, status reports, risk registers, intake triage and suggested scores); fixed rubrics score the work; rules decide and a named person approves; and 3 to 6 months after launch the value delivered is checked against what was promised. In this prototype a program means any funded initiative; there is no program-to-project hierarchy yet. The sample programs are made up, and the Roadmap & Scope tab says plainly what is and is not built.
         </div>
         <div style="display:flex;gap:10px;margin-top:14px;flex-wrap:wrap;">
           <button class="btn" data-action="nav" data-view="diagnose">Start with the Portfolio Diagnosis</button>
@@ -4795,6 +4924,7 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
       const reasons = []; let att = 0;
       if(p.status==='red'){ att += 3; reasons.push('Status is red.'); } else if(p.status==='amber'){ att += 1; reasons.push('Status is amber.'); }
       st.live.filter(s=>s.entity===p.name && s.type!=='challenger').forEach(s=>{ att += 2; reasons.push(s.text); });
+      openBlockers(p).filter(b=>blockerAge(b)>=BLOCKER_STALE_DAYS).forEach(b=>{ att += 2; reasons.push('Waiting on a decision for '+blockerAge(b)+' days: '+b.what+' (owner: '+b.owner+').'); });
       const k = tieKeys(p);
       return {p, att, reasons, dollars:k.dollars, label:k.label, score:dgScore(p), pct:dgPct(p)};
     }).filter(x=>x.att>0).sort((a,b)=>(b.att-a.att) || (b.dollars-a.dollars));
@@ -4842,7 +4972,7 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
     } else if(D.swaps.length){
       const rows = D.swaps.map(w=>`<tr>
         <td><strong>Stop</strong> ${escHtml(w.stop.p.name)}<div style="font-size:11.5px;color:var(--text-faint);margin-top:2px;">score ${w.stop.score}/23 \u00b7 ${escHtml(dgMoney(w.stop.dollars))}${dgPct(w.stop.p)!==null ? ' \u00b7 '+dgPct(w.stop.p)+'% of budget spent' : ''}${(w.stop.p.tpmAllocations||[]).length ? ' \u00b7 frees '+w.stop.p.tpmAllocations.reduce((a,x)=>a+(Number(x.pct)||0),0)+' allocation points' : ''}</div></td>
-        <td><strong>Start</strong> ${escHtml(w.start.name)}<div style="font-size:11.5px;color:var(--text-faint);margin-top:2px;">${w.start.kind==='request' ? 'pending request' : escHtml(w.start.phase)} \u00b7 score ${w.start.score}/23 \u00b7 ${escHtml(dgMoney(w.start.dollars))}${w.start.blockedBy ? ' \u00b7 blocked by '+escHtml(w.start.blockedBy) : ''}</div></td>
+        <td><strong>Start</strong> ${escHtml(w.start.name)}<div style="font-size:11.5px;color:var(--text-faint);margin-top:2px;">${w.start.kind==='request' ? 'pending request' : escHtml(w.start.phase)} \u00b7 score ${w.start.score}/23 \u00b7 ${escHtml(dgMoney(w.start.dollars))}${w.start.blockedBy ? ' \u00b7 blocked by '+escHtml(w.start.blockedBy) : ''}</div>${readinessHtml(w.start.item)}</td>
         <td style="font-family:var(--mono);">+${w.gap}</td>
         <td style="font-size:12px;color:var(--text-muted);">${dgPct(w.stop.p)!==null && dgPct(w.stop.p)>=50 ? 'More than half of the budget is already spent, so stopping writes most of it off. Weigh the cost to finish.' : 'Weigh the cost to finish and the disruption of stopping.'}${w.start.blockedBy ? ' '+escHtml(w.start.name)+' cannot finish until '+escHtml(w.start.blockedBy)+' does, so starting it early does not unblock it.' : ''}</td>
       </tr>`).join('');
@@ -4856,11 +4986,14 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
     } else {
       rebal = '<div style="font-size:13px;line-height:1.6;color:var(--green);">Hold steady. No signal says the portfolio needs to change. A rebalance once or twice a year is normal; frequent rebalancing usually means the goals were not well set at planning.</div>';
     }
+    const kpf = keyPersonFlags();
+    const staleN = D.open.reduce((n,q)=>n+openBlockers(q).filter(b=>blockerAge(b)>=BLOCKER_STALE_DAYS).length, 0);
+    const capNotes = (kpf.length || staleN) ? '<div style="font-size:12.5px;color:var(--text-muted);margin-top:8px;line-height:1.6;"><strong>Capacity check:</strong><ul style="margin:4px 0 0 18px;padding:0;">'+kpf.map(f=>'<li>'+escHtml(keyPersonText(f))+'</li>').join('')+(staleN ? '<li>'+staleN+' decision'+(staleN===1?' has':'s have')+' been waiting more than '+BLOCKER_STALE_DAYS+' days (see the reasons under Focus first).</li>' : '')+'</ul></div>' : '';
     const nr = D.notReady.length ? '<div style="margin-top:10px;font-size:12.5px;color:var(--text-muted);">Not proposed as a start: '+D.notReady.map(escHtml).join(', ')+' (held at a stage gate, so it is not ready to start even though it scores higher than an in-flight program).</div>' : '';
     const gate = nr + (D.gateHeld.length ? '<div style="margin-top:10px;font-size:12.5px;color:var(--text-muted);">Also worth a conversation, with no replacement proposed: '+D.gateHeld.map(escHtml).join(', ')+' (held at a stage gate, so a candidate to rescope or stop).</div>' : '');
     return `
       <div class="pagehead"><h1>Portfolio Diagnosis</h1><p>Where should we focus, and does the portfolio need rebalancing? This reads the data already in the app and applies fixed rules. It proposes; a named person decides. Scores, dollar values and statuses are the inputs people entered, so the diagnosis is only as good as they are.</p></div>
-      <div class="card"><div style="font-family:var(--disp);font-weight:600;font-size:15px;margin-bottom:6px;">Where we stand</div><div style="font-size:13.5px;line-height:1.6;">${headline}</div>${psig}</div>
+      <div class="card"><div style="font-family:var(--disp);font-weight:600;font-size:15px;margin-bottom:6px;">Where we stand</div><div style="font-size:13.5px;line-height:1.6;">${headline}</div>${psig}${capNotes}</div>
       <div class="card">
         <div style="font-family:var(--disp);font-weight:600;font-size:15px;margin-bottom:6px;">Focus first</div>
         <div style="font-size:12.5px;color:var(--text-muted);margin-bottom:10px;">Programs that need attention first: red status, amber status and live signals, with the larger dollar value ahead when attention is equal.</div>
@@ -4880,7 +5013,7 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
     if(!D.swaps.length) return;
     const names = list => list.join(', ');
     UI.rbDraft = {kind:'unplanned', trigger:'challenger', cause:'', tdate:todayStr(),
-      decision:'Proposed by the Portfolio Diagnosis (rules only). Stop: '+names(D.swaps.map(w=>w.stop.p.name))+'. Start: '+names(D.swaps.map(w=>w.start.name))+'. Edit this before recording.',
+      decision:'Proposed by the Portfolio Diagnosis (rules only). Stop: '+names(D.swaps.map(w=>w.stop.p.name))+'. Start: '+names(D.swaps.map(w=>w.start.name))+'. Readiness: '+D.swaps.map(w=>{ const R = readiness(w.start.item); return w.start.name+' '+(R.unknown?'cannot be staffed yet':(R.ready?'is ready now':'is not ready until '+monthLabel(R.month))); }).join('; ')+'. Edit this before recording.',
       approver:'', sigs:D.swaps.map(w=>w.start.sigKey), stopped:D.swaps.map(w=>w.stop.p.id), started:D.swaps.map(w=>w.start.id)};
     UI.rbRecError = null; UI.view = 'quarter'; render();
   }
@@ -4891,6 +5024,12 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
      a:"Portfolio Northstar is a work-in-progress, AI-enabled PMO prototype. Its one job is to diagnose a portfolio: which programs to focus on first, and whether to swap a weak in-flight program for a stronger waiting one. The idea behind it: rules decide, AI prepares the evidence, and people approve. The flow: people give the input and AI drafts the documents; fixed rubrics score the work; rules decide and a named person approves; and 3 to 6 months after launch the value delivered is checked against what was promised. Everything you see is sample data.", go:{view:'diagnose', label:"Open Portfolio Diagnosis"}},
     {id:'value', t:"How does value realization work?", kw:["value","benefit","benefits","realization","realisation","nps","csat","satisfaction","post launch","after launch","roi","revenue","new customers","3 months","6 months","three months","six months","promised"],
      a:"After a program launches, people record what was measured 3 and 6 months later: net new revenue (or revenue protected for platform work), new customers, NPS and customer satisfaction. Value Realization sets those readings against what the program promised at intake, rates each program (realized, partly realized or behind promise) and shows how much of the promised value was realized on average, so you can judge how far to trust the next estimate. The readings are entered by hand and are not checked against billing or survey tools. The launched program in the sample data is made up.", go:{view:'value', label:"Open Value Realization"}},
+    {id:'capacity', t:"How does the ready-to-start and key-person check work?", kw:["ready to start","not ready","ready","capacity","skill","skills","key person","key-person","burnout","overload","overloaded","non-project","coaching","scarce","developer","booked","who is free","resource"],
+     a:"A start can score well and still not be ready. For each proposed start, the Portfolio Diagnosis says whether it is ready now or when it could realistically begin. It checks whether a TPM with the needed skill has room (the cap is 80% of capacity less the non-project load you enter, such as coaching) and whether a scarce person outside the PMO with that skill is booked. The TPM Team page flags key-person risk: a TPM who is the only one with a skill that two or more items need, or who carries three or more open programs. Skills, non-project load and booked-until dates are typed in by people. The rules never block a decision; they tell the approver when the work could really begin.", go:{view:'team', label:"Open TPM Team"}},
+    {id:'blocker', t:"How do I record the real reason a program is behind?", kw:["blocker","blocked","pending decision","waiting on a decision","holding up","real reason","why behind","why late","behind schedule","stuck"],
+     a:"Open the program, then its Overview tab, and add a decision that is holding work up: what is needed, who owns it and since when. After 7 days it adds to that program's attention in the Portfolio Diagnosis, and it is passed to the Status Report agent so a report can state the real cause. Mark it resolved when the decision is made. Both steps are logged.", go:{view:'programs', label:"Open Programs"}},
+    {id:'terms', t:"What does program, project or portfolio mean here?", kw:["what is a program","program vs project","project vs program","project or program","hierarchy","terminology","what is a portfolio","definition of portfolio","job title"],
+     a:"In this prototype a program means any funded initiative. Atlas is a large platform migration and Beacon is a small dashboard refresh, and both are listed as programs. There is no program-to-project hierarchy yet, so work is not grouped under a parent program. Portfolio here means the decisions across all of them (what to focus on, stop or start), not a status spreadsheet.", go:{view:'diagnose', label:"Open Portfolio Diagnosis"}},
     {id:'start', t:"Where do I start?", kw:["start","begin","first","new here","onboard","getting started","where"],
      a:"Open Portfolio Diagnosis, read Where we stand and Focus first, then look at the proposed swap. The Quick Start guide has eight steps with what you should see at each. You can also press Play the narrated demo on this page.", go:{view:'diagnose', label:"Open Portfolio Diagnosis"}},
     {id:'diag', t:"How does the Portfolio Diagnosis work?", kw:["diagnosis","diagnose","focus","focus first","rebalance proposal","swap","propose"],
@@ -5005,12 +5144,13 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
     {view:'rigor', text:"Now the rubrics. The Rigor Meter asks how much process each program deserves. It scores complexity, integration, the parts of the stack touched, and release type, and recommends light, medium or high rigor with the matching gates and reporting. It is plain arithmetic. You can move the slider to override it; the override is badged and can be reverted."},
     {view:'intake', open:'aurora', text:"Requests are scored with one fixed rubric, out of twenty three points. A request with no link to a company goal scores zero. The AI suggests the inputs, but the rubric computes the score. This request, Aurora, arrives unscored. A leader can score it by hand in the PMO Override, with a required reason, and the reason goes into the audit log."},
     {view:'priority', text:"Priority Ranking orders every program and request with that rubric. When scores tie, dollar value breaks the tie, and the reason is shown under the name. The cut line lets you ask what happens if we fund more or fewer programs, and what that frees or costs. It is a what-if, and it changes nothing by itself."},
-    {view:'diagnose', text:"Now the decision layer, and from here everything is rules only. This is the Portfolio Diagnosis. At the top, where we stand: how many programs are in flight, how many are red or amber, and how many open signals the rules found. Below it, Focus first. Programs are ordered by attention needed: red counts three, amber counts one, and every open signal adds two. Each row gives the reasons, so you can disagree with them."},
-    {view:'diagnose', scroll:'swap', text:"Next, the proposed swap. A waiting program or request only qualifies if it beats an in-flight program by at least three score points. It is paired with the weakest in-flight program, and the page shows both scores, the gap, the dollars, and what to weigh before stopping anything. At most three stops and three starts are ever proposed. A program held at a stage gate is never proposed as a start. Under the table is a button, Take this to the rebalance record. I will press it for you now."},
+    {view:'team', text:"Capacity is part of the rubric too. A TPM's cap is eighty percent of their capacity, less any non-project load you enter, such as coaching newer project managers. Here VS carries fifteen percent of that, so the cap is sixty five. Skills are tagged, and the page flags key-person risk: VS is the only TPM with data migration, which two items need. People outside the PMO that several programs wait on, like the shared backend developer, are listed with what they are booked until. All of this is typed in by people."},
+    {view:'diagnose', text:"Now the decision layer, and from here everything is rules only. This is the Portfolio Diagnosis. At the top, where we stand, including a capacity check that repeats the key-person risk. Below it, Focus first. Programs are ordered by attention needed: red counts three, amber counts one, and every open signal adds two. A decision that has waited more than a week counts as a signal: Atlas has been waiting three weeks on a vendor choice. Each row gives the reasons, so you can disagree with them."},
+    {view:'diagnose', scroll:'swap', text:"Next, the proposed swap. A waiting program or request only qualifies if it beats an in-flight program by at least three score points. It is paired with the weakest in-flight program, and the page shows both scores, the gap, the dollars, and what to weigh before stopping anything. At most three stops and three starts are ever proposed. A program held at a stage gate is never proposed as a start. The Start column also says whether the work is ready. Nova scores higher, but it needs a backend developer who is booked until March, so the earliest realistic start is April. The rules do not block the decision; they tell the approver when it can really begin. Under the table is a button, Take this to the rebalance record. I will press it for you now."},
     {view:'quarter', act:'propose', text:"That button leads here, to the Quarterly Plan. The program to stop and the program to start are already ticked, and the decision text is drafted. Nothing has been recorded. A named approver has to enter their name, edit the decision, and press Record decision. The rules propose, and people decide."},
     {view:'decide', text:"If you want to try this on your own list, use Decision Check. Enter your goals, your capacity and your candidate initiatives. It ranks them, draws the cut line, flags goals with nothing funded, and writes a one page decision memo. It is rules only, and the data stays in your browser."},
     {view:'audit', text:"Every approval, override and rebalance is written to the audit log with the acting name, the time and the reason. To be clear about limits: there is no login yet, the name is self declared, and the log is not tamper proof."},
-    {view:'value', text:"The last step is the one most PMOs skip: did the value arrive? Three and six months after launch, people record what was measured: net new revenue, new customers, NPS and customer satisfaction. This page sets that against what each program promised at intake, and shows how much of the promised value was realized on average. That tells you how far to trust the next intake estimate. The readings are entered by hand, and the launched program here is a sample."},
+    {view:'value', text:"The last step is the one most PMOs skip: did the value arrive? Three and six months after launch, people record what was measured: net new revenue, new customers, NPS and customer satisfaction. This page sets that against what each program promised at intake, and shows how much of the promised value was realized on average. It also lists active programs with no promised value recorded. That tells you how far to trust the next intake estimate. The readings are entered by hand, and the launched program here is a sample."},
     {view:'programDetail', open:'harbor', text:"Open a program's Benefits tab for the detail. Harbor, a sample program launched in March, promised twelve hundred new customers, two point four million dollars of revenue, eight points of NPS and five of customer satisfaction. The three and six month readings sit beside the promise, and the page rates it partly realized, at about eighty two percent. A person records each reading, and every one is logged."},
     {view:'roadmap', text:"Finally, the roadmap and scope page says honestly what is built and what is not. About sixty one percent of a full PMO function is covered, and it is not production ready. That is the end of the demo. Use Ask the Guide for questions. And please tell the person who showed you this what the diagnosis got wrong or missed on your kind of portfolio. That is the most useful feedback you can give. Thank you."}
   ];
@@ -5540,6 +5680,13 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
     else if(action==='benefit-launch'){ const p = getProgram(UI.programId); if(p) saveBenefitLaunch(p); }
     else if(action==='benefit-promise'){ const p = getProgram(UI.programId); if(p) saveBenefitPromise(p); }
     else if(action==='val-copy'){ dcCopyText(valueText(valueData()), 'valTa', 'valMsg'); }
+    else if(action==='tpm-save'){ const t = getTpm(el.dataset.id); if(t){ const o = document.getElementById('tpmO_'+t.id), sk = document.getElementById('tpmS_'+t.id); const ov = Math.max(0, Math.min(100, Number(o && o.value)||0)); const skills = ((sk && sk.value)||'').split(',').map(x=>x.trim()).filter(Boolean); const before = 'non-project load '+(Number(t.otherLoadPct)||0)+'%; skills: '+(t.skills||[]).join(', '); t.otherLoadPct = ov; t.skills = skills; audit({type:'tpm', entity:t.name, action:'TPM capacity profile updated', before:before, after:'non-project load '+ov+'%; skills: '+skills.join(', '), reason:'Non-project load counts against the allocatable cap.'}); saveState(); render(); } }
+    else if(action==='scarce-add'){ const g = id => { const e = document.getElementById(id); return e ? e.value.trim() : ''; }; const name = g('scName'), skill = g('scSkill'), until = g('scUntil'); if(name && skill){ STATE.scarce = STATE.scarce || []; STATE.scarce.push({id:uid('sc'), name:name, skill:skill, bookedUntil:until}); audit({type:'tpm', entity:name, action:'Scarce resource added', after:skill+(until?', booked until '+until:''), reason:'Used by the ready-to-start check.'}); saveState(); render(); } }
+    else if(action==='scarce-del'){ const r = (STATE.scarce||[]).find(x=>x.id===el.dataset.id); if(r){ audit({type:'tpm', entity:r.name, action:'Scarce resource removed'}); STATE.scarce = STATE.scarce.filter(x=>x.id!==r.id); saveState(); render(); } }
+    else if(action==='prog-skill-save'){ const q = getProgram(UI.programId), e = document.getElementById('pgSkill'); if(q && e){ const before = q.needsSkill||''; q.needsSkill = e.value.trim(); audit({type:'program', entityId:q.id, entity:q.name, action:'Skill needed set', before:before, after:q.needsSkill, reason:'Used by the ready-to-start check.'}); saveState(); render(); } }
+    else if(action==='intake-skill'){ const it = (STATE.intake||[]).find(x=>x.id===el.dataset.id), e = document.getElementById('isk_'+el.dataset.id); if(it && e){ const before = it.needsSkill||''; it.needsSkill = e.value.trim(); audit({type:'intake', entityId:it.id, entity:it.name, action:'Skill needed set', before:before, after:it.needsSkill, reason:'Used by the ready-to-start check.'}); saveState(); render(); } }
+    else if(action==='blocker-add'){ const q = getProgram(UI.programId); const g = id => { const e = document.getElementById(id); return e ? e.value.trim() : ''; }; if(q && g('bkWhat') && g('bkOwner')){ q.blockers = q.blockers || []; q.blockers.push({id:uid('bk'), what:g('bkWhat'), owner:g('bkOwner'), since:g('bkSince')||todayStr(), resolved:''}); audit({type:'program', entityId:q.id, entity:q.name, action:'Waiting on a decision', after:g('bkWhat')+' (owner: '+g('bkOwner')+')', reason:'Recorded as a blocker.'}); saveState(); render(); } }
+    else if(action==='blocker-resolve'){ const q = getProgram(UI.programId); const b = q && (q.blockers||[]).find(x=>x.id===el.dataset.id); if(b){ b.resolved = todayStr(); audit({type:'program', entityId:q.id, entity:q.name, action:'Decision made', before:b.what, after:'resolved after '+blockerAge(b)+' days', reason:'Owner: '+b.owner}); saveState(); render(); } }
     else if(action==='quarter-commit'){ commitQuarter(); }
     else if(action==='rb-declare'){ rbDeclare(); }
     else if(action==='qp-approve'){ decideQuarter(el.dataset.role, 'approved'); }

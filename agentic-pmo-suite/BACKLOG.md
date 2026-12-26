@@ -51,6 +51,9 @@ Demo order and value (26 December 2026): the narrated demo and the rail now foll
 | G1 | Bi-weekly views | Open |
 | G2 | Executive override | Open |
 | H2 | Rebalance Report: one page joining the rebalance record, Decision Check and decision log, with a copy button and a marked preview before anything is recorded | Done (prototype). Whether smaller companies want it is untested |
-| H1 | Onboarding: Ask the Guide (22 fixed topics, rules only) and a narrated demo with browser voice and captions | Done (prototype). Not a recorded video; the voice depends on the viewer's browser |
+| H1 | Onboarding: Ask the Guide (26 fixed topics, rules only) and a narrated demo with browser voice and captions | Done (prototype). Not a recorded video; the voice depends on the viewer's browser |
+
+| H3 | Capacity truth: non-project load per TPM, skills tags, scarce people with booked-until dates, ready-to-start check and key-person flag on the Portfolio Diagnosis, and a "waiting on a decision" signal | Done (prototype). Hand-entered, not read from an HR or resource tool; no program-to-project hierarchy (a program is a funded initiative) |
+| H4 | Import an existing portfolio (spreadsheet) and group projects under programs | Open. Not tested at 60-project scale |
 
 Keep in sync: README, the one-page docs and the in-app roadmap (about 61%; do not inflate).
