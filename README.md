@@ -9,7 +9,7 @@ Built with Python, GitHub Actions, and the Claude API.
 ### `agentic-pmo-suite/`
 [![Try the app](https://img.shields.io/badge/Try_the_app-live_demo-2ea44f?style=for-the-badge)](https://vjra03an.github.io/automation-agents/agentic-pmo-suite/pmo-agent-suite.html)
 
-A single-file agentic PMO tool: named AI agents (Charter, Project Plan, Status Report, Risk Register, Dependency Tracker, OKR Report, Landing Page, Intake, Prioritization) that draft every standard PMO artifact for a program from a shared, grounded context object, plus intake triage, OKR-gated prioritization scoring, and TPM capacity governance. See its own README for details and the current limitation on running it outside Claude.ai.
+**Portfolio Northstar**, an AI-enabled PMO prototype (work in progress, sample data). Rules decide, AI prepares the evidence, people approve. It diagnoses a portfolio (where to focus, whether and what to rebalance), with AI drafting supporting documents (charter, plan, status report, risk register and more) and a named person making every decision. See its own README for details.
 
 ### `forex-agent/`
 Daily USD→INR exchange rate digest. Checks multiple rate providers, compares against a target threshold, and emails a summary with Claude-generated commentary. Runs daily via GitHub Actions.

@@ -1,6 +1,8 @@
-# Agentic PMO Suite
+# Portfolio Northstar
 
 [![Try the app](https://img.shields.io/badge/Try_the_app-live_demo-2ea44f?style=for-the-badge)](https://vjra03an.github.io/automation-agents/agentic-pmo-suite/pmo-agent-suite.html)
+
+**Rules decide. AI prepares the evidence. People approve.** The diagnosis, ranking and rebalance rules are fixed and traceable; AI suggests scoring inputs and drafts supporting documents; a named person makes every decision.
 
 *Work in progress. Opens with sample data; the "Generate with AI" buttons need the Claude API and will not run in the hosted version.*
 
@@ -8,12 +10,12 @@
 
 | | What it is | Read time |
 |---|---|---|
-| 🚀 **[Quick Start (PDF)](Agentic-PMO-Suite-Quick-Start.pdf)** | One page: your first 15 minutes, in order, starting with the Portfolio Diagnosis, with what you should see at each step | 2 min |
-| 🎬 **[Demo video (MP4)](Agentic-PMO-Suite-Demo.mp4)** | About 4 minutes, sample data, with a synthetic voice-over and captions. The same walkthrough plays inside the app under Ask the Guide | 4 min |
-| 📄 **[Overview (PDF)](Agentic-PMO-Suite-Overview.pdf)** | One page: what the suite does, capability by capability, and why each matters | 2 min |
+| 🚀 **[Quick Start (PDF)](Portfolio-Northstar-Quick-Start.pdf)** | One page: your first 15 minutes, in order, starting with the Portfolio Diagnosis, with what you should see at each step | 2 min |
+| 🎬 **[Demo video (MP4)](Portfolio-Northstar-Demo.mp4)** | About 4 minutes, sample data, with a synthetic voice-over and captions. The same walkthrough plays inside the app under Ask the Guide | 4 min |
+| 📄 **[Overview (PDF)](Portfolio-Northstar-Overview.pdf)** | One page: what the suite does, capability by capability, and why each matters | 2 min |
 | 🗺️ **[PfMO Function Map (PDF)](PfMO-Function-Map.pdf)** | One page: the 14 standard Portfolio Management Office functions, mapped against what this prototype covers today | 2 min |
-| 🧭 **[Path to Product (PDF)](Agentic-PMO-Path-to-Product.pdf)** | One page: the seven gaps between this prototype and a production tool, and a phased plan with exit gates | 2 min |
-| 👤 **[Role-Based User Guide (PDF)](Agentic-PMO-Suite-Role-Based-User-Guide.pdf)** | Where to click and what you decide, for requesters, TPMs, PMO leads and executives | 5 min |
+| 🧭 **[Path to Product (PDF)](Portfolio-Northstar-Path-to-Product.pdf)** | One page: the seven gaps between this prototype and a production tool, and a phased plan with exit gates | 2 min |
+| 👤 **[Role-Based User Guide (PDF)](Portfolio-Northstar-Role-Based-User-Guide.pdf)** | Where to click and what you decide, for requesters, TPMs, PMO leads and executives | 5 min |
 | ▶️ **[Try the app](https://vjra03an.github.io/automation-agents/agentic-pmo-suite/pmo-agent-suite.html)** | Click through the portfolio tracker, priority ranking, **rigor meter**, intake and TPM capacity views with sample data | 5 min |
 | 💻 **[Source (`pmo-agent-suite.html`)](pmo-agent-suite.html)** | The full single-file app | — |
 
@@ -21,7 +23,7 @@
 
 ## Putting it in place: two starting points
 
-This is a prototype, so these are recommended adoption routes, not built features. The phased plan is in the [Path to Product](Agentic-PMO-Path-to-Product.pdf) one-pager.
+This is a prototype, so these are recommended adoption routes, not built features. The phased plan is in the [Path to Product](Portfolio-Northstar-Path-to-Product.pdf) one-pager.
 
 **A new PMO, starting fresh**
 1. Set the rules first: OKRs, TPM roster and capacities, scoring weights, the capacity guardrail.

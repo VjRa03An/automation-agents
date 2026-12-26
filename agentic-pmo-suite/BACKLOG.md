@@ -1,6 +1,8 @@
-# Agentic PMO Suite: backlog
+# Portfolio Northstar: backlog
 
 Work in progress. Source: CPO feedback on the hosted demo, plus open design decisions. Status is stated honestly: nothing here is built unless marked Done.
+
+Naming (26 December 2026): the product is now **Portfolio Northstar**, an AI-enabled PMO, with the line "Rules decide. AI prepares the evidence. People approve." The repo folder, the app file name (`pmo-agent-suite.html`) and the hosted link are unchanged so that shared links keep working.
 
 ## A. First-run polish (feedback: "first run feels unfinished")
 | # | Item | Status |

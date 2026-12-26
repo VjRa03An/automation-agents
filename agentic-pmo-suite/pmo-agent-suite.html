@@ -30,7 +30,7 @@
   /* ---------- Nav rail ---------- */
   .rail{width:200px;flex-shrink:0;background:var(--surface);border-right:1px solid var(--border);padding:20px 12px;display:flex;flex-direction:column;gap:2px;}
   .brand{font-family:var(--disp);font-weight:700;font-size:15px;letter-spacing:0.02em;padding:4px 10px 4px;color:var(--text);}
-  .brand small{display:block;font-family:var(--mono);font-weight:400;font-size:10px;color:var(--text-faint);margin-top:3px;letter-spacing:0.04em;text-transform:uppercase;}
+  .brand small{display:block;font-family:var(--mono);font-weight:400;font-size:10px;color:var(--text-faint);margin-top:4px;letter-spacing:0.01em;line-height:1.4;}
   .rail-status{font-family:var(--mono);font-size:10px;color:var(--green);padding:6px 10px 10px;letter-spacing:0.03em;display:flex;align-items:center;gap:6px;}
   .wip-badge{font-family:var(--mono);font-size:9.5px;color:var(--amber);background:var(--amber-dim);border:1px solid var(--amber);border-radius:4px;padding:4px 8px;margin:0 10px 16px;letter-spacing:0.03em;text-align:center;}
   .pip{width:6px;height:6px;border-radius:50%;background:var(--green);box-shadow:0 0 6px var(--green);}
@@ -1844,7 +1844,7 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
     (reqs.length ? reqs : ['Delivery']).forEach(r=>issues.push({type:'Epic', summary:r, fields:{project:{key}, issuetype:{name:'Epic'}, summary:r, description:desc, labels, components:components.map(c=>({name:c})), assignee:{displayName:leadName}}}));
     GATES.forEach(g=>{
       const done = (p.gateLog||[]).some(e=>e.gateId===g.id && (e.decision==='approved' || e.decision==='exception'));
-      issues.push({type:'Task', summary:'Gate: '+g.name, done, fields:{project:{key}, issuetype:{name:'Task'}, summary:'Gate: '+g.name, description:g.from+' to '+g.to+'. Decision recorded in the PMO Suite by a named approver.', labels:labels.concat(['stage-gate']), assignee:{displayName:leadName}}});
+      issues.push({type:'Task', summary:'Gate: '+g.name, done, fields:{project:{key}, issuetype:{name:'Task'}, summary:'Gate: '+g.name, description:g.from+' to '+g.to+'. Decision recorded in Portfolio Northstar by a named approver.', labels:labels.concat(['stage-gate']), assignee:{displayName:leadName}}});
     });
     const version = {name:(p.name||'Program')+' launch', releaseDate:p.endDate||''};
     const payload = {project:{key, name:p.name, projectTypeKey:'software', lead:leadName}, components:components.map(c=>({name:c})), versions:[version], issues:issues.map(i=>({fields:i.fields}))};
@@ -1880,7 +1880,7 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
     if(p.valueProp) lines.push('## Value', p.valueProp, '');
     if(p.successCriteria) lines.push('## Success criteria', p.successCriteria, '');
     if(p.scopeIn || p.scopeOut) lines.push('## Scope', '**In:** '+(p.scopeIn||'TBD'), '', '**Out:** '+(p.scopeOut||'TBD'), '');
-    lines.push('_Page built by the PMO Suite from the program record. Edit the program there, not here._');
+    lines.push('_Page built by Portfolio Northstar from the program record. Edit the program there, not here._');
     const pages = [{title:'Overview', body:lines.join('\n'), source:'program record'}];
     ARTIFACT_TYPES.forEach(t=>{
       const txt = (p.artifacts||{})[t.key];
@@ -2115,7 +2115,7 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
     const items = UI.lite ? [{key:'decide', label:'Decision Check'}, {key:'usage', label:'Usage (this device)'}] : full;
     return `
       <div class="rail">
-        <div class="brand">${UI.lite ? 'Decision Check' : 'PMO Agent Suite'}<small>${UI.lite ? 'A mode of the PMO Agent Suite' : 'Program Command Center'}</small></div>
+        <div class="brand">${UI.lite ? 'Decision Check' : 'Portfolio Northstar'}<small>${UI.lite ? 'A mode of Portfolio Northstar' : 'Rules decide. AI prepares the evidence. People approve.'}</small></div>
         ${UI.lite ? '<div class="rail-status"><span class="pip"></span>RULES ONLY \u00b7 NO AI CALLS</div>' : '<div class="rail-status" title="'+AGENT_ROSTER.join(', ')+'"><span class="pip"></span>'+AGENT_ROSTER.length+' AI AGENTS</div>'}
         <div class="wip-badge">WORK IN PROGRESS \u2014 PROTOTYPE</div>
         ${items.map(it=>`<div class="navbtn ${UI.view===it.key?'active':''}" data-action="nav" data-view="${it.key}">${navIcon(it.key)}${it.label}</div>`).join('')}
@@ -3680,7 +3680,7 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
             ${dupBox(i)}${scoreBoxHtml}${rigorBoxHtml}
 
             <div class="agentbar">
-              <span class="agentchip">AGENT: ${INTAKE_AGENT}</span>
+              <span class="agentchip">AI EVIDENCE: ${INTAKE_AGENT} suggests inputs \u00b7 the rubric scores \u00b7 you can override</span>
               <button class="btn small" data-action="generate-intake" data-id="${i.id}" ${loading?'disabled':''}>${loading ? 'Scoring\u2026' : (i.triage ? 'Re-run Agent' : 'Run Intake Agent')}</button>
             </div>
             ${loading ? `<div class="empty-state">${INTAKE_AGENT} is assessing this request\u2026</div>` :
@@ -3734,7 +3734,7 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
         <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
           <button type="button" class="btn small ghost" id="dictateBtn" data-action="toggle-dictation">\ud83c\udfa4 Start Dictation</button>
           <button type="button" class="btn small" id="parseTranscriptBtn" data-action="parse-transcript">Parse & Fill Form</button>
-          <span class="agentchip">AGENT: ${TRANSCRIPT_AGENT}</span>
+          <span class="agentchip">AI EVIDENCE: ${TRANSCRIPT_AGENT} drafts the intake fields \u00b7 you review them</span>
         </div>
         <div id="transcriptStatus" style="font-size:11.5px;color:var(--text-faint);margin-top:8px;"></div>
       </div>
@@ -4042,7 +4042,7 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
             </div>` : `<div style="font-size:12px;color:var(--text-faint);margin-bottom:14px;">Not yet scored. Run the ${PRIORITY_AGENT} below, or apply a leadership override directly.</div>`}
 
           <div class="agentbar">
-            <span class="agentchip">AGENT: ${PRIORITY_AGENT}</span>
+            <span class="agentchip">AI EVIDENCE: ${PRIORITY_AGENT} suggests inputs \u00b7 the rubric scores \u00b7 you can override</span>
             <button class="btn small" data-action="generate-priority" data-id="${p.id}" ${loadingP?'disabled':''}>${loadingP ? 'Scoring\u2026' : (p.priorityTriage ? 'Re-run Agent' : 'Run Prioritization Agent')}</button>
           </div>
           ${loadingP ? '' : sampleBanner(p, 'priority')}
@@ -4113,7 +4113,7 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
           ${templateBox}
           ${patternBox}
           <div class="agentbar">
-            <span class="agentchip">AGENT: ${meta.agent}</span>
+            <span class="agentchip">AI DRAFT: ${meta.agent} \u00b7 supporting document \u00b7 a person reviews</span>
             <button class="btn small" data-action="generate" data-key="${UI.tab}" ${loading?'disabled':''}>${loading ? 'Generating\u2026' : (content ? 'Regenerate' : 'Generate with AI')}</button>
           </div>
           ${loading ? '' : sampleBanner(p, UI.tab)}
@@ -4139,7 +4139,7 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
   // Onboarding only: nothing here changes program data. "Explored" ticks are simply which
   // tabs this browser has opened (stored in STATE.onboarding), not a measure of anything else.
   const TOUR_STEPS = [
-    {title:'Welcome to the PMO Agent Suite', view:null,
+    {title:'Welcome to Portfolio Northstar', view:null,
      body:'A working prototype built around one job: diagnose the portfolio, say where to focus, and say whether and what to rebalance. People make every decision. Agents draft the paperwork once a decision is made. It is a work in progress, not a finished product, and the programs you see are sample data.'},
     {title:'Start with the Portfolio Diagnosis', view:'diagnose', go:'Open Portfolio Diagnosis',
      body:'This is the one job. It reads the portfolio and applies fixed rules: which programs need attention first, and whether a stronger waiting program should replace a weaker in-flight one (at most 3 out and 3 in). It proposes, and a named approver decides in the Quarterly Plan. No AI is used here, so every line can be traced.'},
@@ -4216,20 +4216,20 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
       <div class="card">
         <div style="font-family:var(--mono);font-size:10.5px;color:var(--amber);letter-spacing:0.04em;margin-bottom:8px;">WORK IN PROGRESS \u2014 PROTOTYPE</div>
         <div style="font-size:13.5px;line-height:1.6;max-width:760px;">
-          The PMO Agent Suite does one job: it diagnoses the portfolio, says where to focus, and says whether and what to rebalance, while people keep every decision. Once a decision is made, AI agents take on the repetitive PMO work (drafting charters, plans, status reports and risk registers, triaging intake, proposing priority scores). The sample programs are made up, and the Roadmap & Scope tab says plainly what is and is not built.
+          Portfolio Northstar, an AI-enabled PMO, does one job: it diagnoses the portfolio, says where to focus, and says whether and what to rebalance, while people keep every decision. Once a decision is made, AI agents take on the repetitive PMO work (drafting charters, plans, status reports and risk registers, triaging intake, proposing priority scores). The sample programs are made up, and the Roadmap & Scope tab says plainly what is and is not built.
         </div>
         <div style="display:flex;gap:10px;margin-top:14px;flex-wrap:wrap;">
           <button class="btn" data-action="nav" data-view="diagnose">Start with the Portfolio Diagnosis</button>
           <button class="btn ghost" data-action="nav" data-view="guide">New here? Ask the Guide or play the narrated demo</button>
           <button class="btn ghost" data-action="start-tour">Take the 2-minute tour</button>
           <button class="btn ghost" data-action="nav" data-view="tracker">Go to the Portfolio Tracker</button>
-          <a class="btn ghost" style="text-decoration:none;display:inline-block;" href="https://github.com/VjRa03An/automation-agents/blob/main/agentic-pmo-suite/Agentic-PMO-Suite-Quick-Start.pdf" target="_blank" rel="noopener noreferrer">Quick Start (PDF) \u2197</a>
-          <a class="btn ghost" style="text-decoration:none;display:inline-block;" href="https://github.com/VjRa03An/automation-agents/blob/main/agentic-pmo-suite/Agentic-PMO-Suite-Role-Based-User-Guide.pdf" target="_blank" rel="noopener noreferrer">Role-based user guide (PDF) \u2197</a>
+          <a class="btn ghost" style="text-decoration:none;display:inline-block;" href="https://github.com/VjRa03An/automation-agents/blob/main/agentic-pmo-suite/Portfolio-Northstar-Quick-Start.pdf" target="_blank" rel="noopener noreferrer">Quick Start (PDF) \u2197</a>
+          <a class="btn ghost" style="text-decoration:none;display:inline-block;" href="https://github.com/VjRa03An/automation-agents/blob/main/agentic-pmo-suite/Portfolio-Northstar-Role-Based-User-Guide.pdf" target="_blank" rel="noopener noreferrer">Role-based user guide (PDF) \u2197</a>
         </div>
       </div>
       <div class="card" style="border-color:var(--accent);">
         <div style="font-family:var(--disp);font-weight:600;font-size:15px;margin-bottom:4px;">The one job: Portfolio Diagnosis</div>
-        <div style="font-size:13px;line-height:1.6;max-width:760px;color:var(--text-muted);">Where should we focus, and does the portfolio need rebalancing? It reads the data already in the app and applies fixed rules: which programs need attention first, and whether a stronger waiting program should replace a weaker in-flight one (at most 3 out and 3 in). It proposes, and a named approver decides. It uses no AI, so every line can be traced. Then try the <span style="cursor:pointer;color:var(--accent);" data-action="nav" data-view="rigor">Rigor Meter</span>, which sets how much process each program deserves.</div>
+        <div style="font-size:13px;line-height:1.6;max-width:760px;color:var(--text-muted);">Where should we focus, and does the portfolio need rebalancing? It reads the data already in the app and applies fixed rules: which programs need attention first, and whether a stronger waiting program should replace a weaker in-flight one (at most 3 out and 3 in). It proposes, and a named approver decides. It uses no AI, so every line can be traced. The whole suite follows one idea: <strong>rules decide, AI prepares the evidence, people approve.</strong> Then try the <span style="cursor:pointer;color:var(--accent);" data-action="nav" data-view="rigor">Rigor Meter</span>, which sets how much process each program deserves.</div>
         <div style="margin-top:10px;"><span class="pillbtn" data-action="nav" data-view="diagnose">Open the Portfolio Diagnosis</span></div>
       </div>
       <div class="card">
@@ -4332,7 +4332,7 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
   }
   function usageSummaryText(){
     const u = STATE.usage, active = u.counts.memos >= 1;
-    return ['PMO Agent Suite usage summary (made on this device; nothing was sent anywhere)',
+    return ['Portfolio Northstar usage summary (made on this device; nothing was sent anywhere)',
       'First used: '+u.since, 'Days active: '+u.days.length,
       'Decision Check initiatives added: '+u.counts.initiatives,
       'Decision memos completed (copied with a decider named): '+u.counts.memos,
@@ -4409,7 +4409,7 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
     const L = [];
     L.push('DECISION MEMO: '+(D.quarterLabel||'This quarter'));
     L.push('Decided by: '+(D.decidedBy.trim()||'(name not entered)')+'    Date: '+new Date().toISOString().slice(0,10));
-    L.push('Prepared with PMO Agent Suite, Decision Check (prototype). Scores come from a fixed rubric; people decide.');
+    L.push('Prepared with Portfolio Northstar, Decision Check (prototype). Scores come from a fixed rubric; people decide.');
     L.push('');
     L.push('CAPACITY');
     L.push('Available '+dcN(D.capacity)+' size points; reserve '+D.reservePct+'% ('+dcN(c.reserve)+'); usable '+dcN(c.usable)+'.');
@@ -4712,7 +4712,7 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
   /* ===== Onboarding Guide: ask questions (fixed topics, no AI call) and a narrated demo ===== */
   const GD_KB = [
     {id:'what', t:"What is this?", kw:["purpose","overview","prototype","suite","one job","what is this","what does this do","what is the suite"],
-     a:"The PMO Agent Suite is a work-in-progress prototype. Its one job is to diagnose a portfolio: which programs to focus on first, and whether to swap a weak in-flight program for a stronger waiting one. Fixed rules do the diagnosis, agents draft the paperwork, and a named person decides. Everything you see is sample data.", go:{view:'diagnose', label:"Open Portfolio Diagnosis"}},
+     a:"Portfolio Northstar is a work-in-progress, AI-enabled PMO prototype. Its one job is to diagnose a portfolio: which programs to focus on first, and whether to swap a weak in-flight program for a stronger waiting one. The idea behind it: rules decide, AI prepares the evidence, and people approve. AI suggests scoring inputs and drafts the supporting documents; fixed rules do the ranking and the diagnosis; a named person decides. Everything you see is sample data.", go:{view:'diagnose', label:"Open Portfolio Diagnosis"}},
     {id:'start', t:"Where do I start?", kw:["start","begin","first","new here","onboard","getting started","where"],
      a:"Open Portfolio Diagnosis, read Where we stand and Focus first, then look at the proposed swap. The Quick Start guide has eight steps with what you should see at each. You can also press Play the narrated demo on this page.", go:{view:'diagnose', label:"Open Portfolio Diagnosis"}},
     {id:'diag', t:"How does the Portfolio Diagnosis work?", kw:["diagnosis","diagnose","focus","focus first","rebalance proposal","swap","propose"],
@@ -4736,7 +4736,7 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
     {id:'override', t:"How do I score a request by hand?", kw:["override","manual","by hand","set score","aurora","unscored","not scored","apply override"],
      a:"Open Intake, click the request, and use PMO Override: choose OKR tie, size, complexity, teams, then give a reason and press Apply Override. The reason is required and goes in the audit log. Try it on Aurora, then return to Portfolio Diagnosis to watch the proposal change.", go:{view:'intake', label:"Open Intake"}},
     {id:'ai', t:"Do I need AI or an API key?", kw:["ai","api","key","claude","generate","llm","model","cost"],
-     a:"The scoring, diagnosis, ranking, rebalance rules, Decision Check and this guide are rules only: no AI calls and no cost. The Generate with AI buttons (charters, plans, status reports and so on) need the Claude API and only run inside Claude. The hosted copy shows pre-generated sample outputs, labeled as samples.", go:{view:'programs', label:"Open Programs"}},
+     a:"The diagnosis, ranking, rebalance rules, Decision Check and this guide are rules only: no AI calls and no cost. AI prepares the evidence: it suggests scoring inputs (the rubric still computes the score, and you can override it) and drafts the supporting documents such as charters, plans and risk registers. Those Generate with AI buttons need the Claude API and only run inside Claude. The hosted copy shows pre-generated sample outputs, labeled as samples.", go:{view:'programs', label:"Open Programs"}},
     {id:'data', t:"Where is my data stored?", kw:["data","store","stored","privacy","private","save","saved","browser","server","share","sharing"],
      a:"In your own browser on this device. Nothing is sent anywhere, there is no shared database and no login. That also means two people do not see each other's changes, and clearing browser data clears yours.", go:{view:'usage', label:"Open Usage"}},
     {id:'login', t:"Is there a login or user accounts?", kw:["login","log in","user","users","account","name","acting as","who"],
@@ -4820,14 +4820,14 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
 
   /* narrated demo */
   const GD_STEPS = [
-    {view:'start', text:"Welcome. This is the PMO Agent Suite, a work in progress prototype. Everything you will see is sample data, and your changes stay in your browser. It does one job: it reads a portfolio, says which programs to focus on, and says whether to swap a weak in-flight program for a stronger waiting one. Rules do the diagnosis. A named person makes every decision."},
+    {view:'start', text:"Welcome. This is Portfolio Northstar, an AI-enabled PMO. It is a work in progress prototype. Everything you will see is sample data, and your changes stay in your browser. It does one job: it reads a portfolio, says which programs to focus on, and says whether to swap a weak in-flight program for a stronger waiting one. Here is how the whole suite is built: rules decide, AI prepares the evidence, and people approve. The diagnosis you are about to see is rules only, and a named person makes every decision."},
     {view:'diagnose', text:"This is the Portfolio Diagnosis. At the top, where we stand: how many programs are in flight, how many are red or amber, and how many open signals the rules found. Below it, Focus first. Programs are ordered by attention needed: red counts three, amber counts one, and every open signal adds two. Each row gives the reasons, so you can disagree with them."},
     {view:'diagnose', scroll:'swap', text:"Next, the proposed swap. A waiting program or request only qualifies if it beats an in-flight program by at least three score points. It is paired with the weakest in-flight program, and the page shows both scores, the gap, the dollars, and what to weigh before stopping anything. At most three stops and three starts are ever proposed. A program held at a stage gate is never proposed as a start. Under the table is a button, Take this to the rebalance record. I will press it for you now."},
     {view:'quarter', act:'propose', text:"That button leads here, to the Quarterly Plan. The program to stop and the program to start are already ticked, and the decision text is drafted. Nothing has been recorded. A named approver has to enter their name, edit the decision, and press Record decision. The rules propose, and people decide."},
     {view:'rigor', text:"The Rigor Meter answers a different question: how much process does each program deserve. It scores complexity, integration, the parts of the stack touched, and release type, and recommends light, medium or high rigor with the matching gates and reporting. You can move the slider to override it; the override is badged and can be reverted."},
     {view:'priority', text:"Priority Ranking orders every program and request with one fixed rubric, out of twenty three points. When scores tie, dollar value breaks the tie, and the reason is shown under the name. The cut line lets you ask what happens if we fund more or fewer programs, and what that frees or costs. It is a what-if, and it changes nothing by itself."},
-    {view:'intake', open:'aurora', text:"New requests land in Intake. The Intake Agent drafts the problem statement and checks the fit, but the score itself comes from a fixed rubric you can inspect. This request, Aurora, arrives unscored. Open it, and the PMO Override lets a leader score it by hand, with a required reason. The Portfolio Diagnosis then responds, and the reason goes into the audit log."},
-    {view:'programs', text:"Open a program to see what the agents draft: charter, plan, status report, risk register, and more. The Atlas program ships with pre-generated samples, labeled as samples, because those buttons need the Claude API and only run inside Claude. Stage gates get an advisory readiness memo, but a named approver decides."},
+    {view:'intake', open:'aurora', text:"New requests land in Intake. The Intake Agent is the AI evidence step: it drafts the problem statement and suggests the inputs. The score itself comes from a fixed rubric you can inspect. This request, Aurora, arrives unscored. Open it, and the PMO Override lets a leader score it by hand, with a required reason. The Portfolio Diagnosis then responds, and the reason goes into the audit log."},
+    {view:'programs', text:"This is the other side of the decision: the paperwork. Open a program to see what the AI drafts to support it: charter, plan, status report, risk register, and more. The Atlas program ships with pre-generated samples, labeled as samples, because those buttons need the Claude API and only run inside Claude. Stage gates get an advisory readiness memo, but a named approver decides."},
     {view:'decide', text:"If you want to try this on your own list, use Decision Check. Enter your goals, your capacity and your candidate initiatives. It ranks them, draws the cut line, flags goals with nothing funded, and writes a one page decision memo. It is rules only, and the data stays in your browser."},
     {view:'audit', text:"Every approval, override and rebalance is written to the audit log with the acting name, the time and the reason. To be clear about limits: there is no login yet, the name is self declared, and the log is not tamper proof."},
     {view:'roadmap', text:"Finally, the roadmap and scope page says honestly what is built and what is not. About sixty one percent of a full PMO function is covered, and it is not production ready. That is the end of the demo. Use Ask the Guide for questions. And please tell the person who showed you this what the diagnosis got wrong or missed on your kind of portfolio. That is the most useful feedback you can give. Thank you."}
@@ -4970,7 +4970,7 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
   function rrText(R){
     const ev = R.ev, L = [];
     L.push('REBALANCE REPORT'+(R.preview?' (PREVIEW: nothing is recorded)':''));
-    L.push('Prepared with PMO Agent Suite (prototype). Rules propose; a named person decides.');
+    L.push('Prepared with Portfolio Northstar (prototype). Rules propose; a named person decides.');
     L.push('');
     L.push('1. THE DECISION');
     L.push('Date: '+ev.date+'    Trigger: '+(RB_TRIGGERS[ev.trigger]||ev.trigger||'-')+'    Type: '+(ev.kind||'-'));
@@ -5062,7 +5062,7 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
     else if(UI.view==='report') mainHtml = renderRebalanceReport();
     else if(UI.view==='usage') mainHtml = renderUsage();
 
-    app.innerHTML = `${renderRail()}<main>${mainHtml}<div class="footer-credit">${UI.lite ? 'Decision Check (prototype) \u00b7 rules only, your data stays in this browser \u00b7 built by Venkatesh Subramanyam' : 'PMO Agent Suite \u00b7 agents run on Claude \u00b7 built by Venkatesh Subramanyam'}</div></main>${renderTourOverlay()}`;
+    app.innerHTML = `${renderRail()}<main>${mainHtml}<div class="footer-credit">${UI.lite ? 'Decision Check (prototype) \u00b7 rules only, your data stays in this browser \u00b7 built by Venkatesh Subramanyam' : 'Portfolio Northstar \u00b7 AI runs on Claude \u00b7 built by Venkatesh Subramanyam'}</div></main>${renderTourOverlay()}`;
     app.insertAdjacentHTML('beforeend', renderDemoBar());
     if(UI.demo){ const mm = app.querySelector('main'); if(mm) mm.style.paddingBottom = '230px'; }
     attachFormHandlers();
