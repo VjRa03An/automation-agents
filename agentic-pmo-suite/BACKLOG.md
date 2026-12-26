@@ -4,6 +4,8 @@ Work in progress. Source: CPO feedback on the hosted demo, plus open design deci
 
 Naming (26 December 2026): the product is now **Portfolio Northstar**, an AI-enabled PMO, with the line "Rules decide. AI prepares the evidence. People approve." The repo folder, the app file name (`pmo-agent-suite.html`) and the hosted link are unchanged so that shared links keep working.
 
+Demo order and value (26 December 2026): the narrated demo and the rail now follow input and AI drafts, fixed rubrics, rules decide, then value after launch. Value Realization is built (3 and 6 month readings, NPS and CSAT, a portfolio page, one launched sample program). Benefits Realization stays Partial in the roadmap: readings are typed in, there is no link to billing, CRM or survey tools, and no scheduled reminders. Next: use the realized share to calibrate intake estimates, and reminders for due readings.
+
 ## A. First-run polish (feedback: "first run feels unfinished")
 | # | Item | Status |
 |---|------|--------|

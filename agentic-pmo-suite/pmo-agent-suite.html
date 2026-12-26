@@ -36,6 +36,7 @@
   .pip{width:6px;height:6px;border-radius:50%;background:var(--green);box-shadow:0 0 6px var(--green);}
   .navbtn{display:flex;align-items:center;gap:10px;padding:9px 10px;border-radius:7px;color:var(--text-muted);cursor:pointer;font-size:13px;font-weight:500;border:1px solid transparent;}
   .navbtn:hover{background:var(--surface-2);color:var(--text);}
+  .navsec{padding:12px 10px 3px;font-family:var(--mono);font-size:9.5px;letter-spacing:0.05em;text-transform:uppercase;color:var(--text-faint);}
   .navbtn.active{background:var(--surface-2);color:var(--text);border-color:var(--border);}
   .navbtn svg{width:15px;height:15px;flex-shrink:0;opacity:0.85;}
 
@@ -1681,17 +1682,34 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
       {key:'coverage', label:'Service coverage achieved', unit:'pct', promised:Number(p.existingCustomerCoveragePct)||0, hint:'% of existing customers or services now covered'},
       {key:'risk', label:'Customers still at risk of churn', unit:'pct', promised:Number(p.customersAtRiskPct)||0, lowerBetter:true, hint:'% still at risk now (promised: the at-risk share removed)'},
       {key:'protected', label:'Revenue protected', unit:'money', promised:parseRevenue(p.revenueAtRisk), hint:'revenue no longer at risk, e.g. $5M'}
-    ];
+    ].concat(benSatDefs(p));
     return [
       {key:'impact', label:'Existing customers impacted', unit:'pct', promised:Number(p.customerImpactPct)||0, hint:'% of the existing base reached'},
       {key:'newcust', label:'New customers', unit:'num', promised:Number(p.newCustomers)||0, hint:'count of new customers won'},
       {key:'revenue', label:'Net new revenue', unit:'money', promised:parseRevenue(p.netNewRevenue), hint:'e.g. $2M'}
+    ].concat(benSatDefs(p));
+  }
+  // NPS and CSAT are not intake fields, so their promise is entered on the Benefits tab (p.valuePromise).
+  function benSatDefs(p){
+    const vp = p.valuePromise || {};
+    return [
+      {key:'nps', label:'NPS change', unit:'pts', promised:Number(vp.nps)||0, hint:'points vs the pre-launch score, e.g. 6'},
+      {key:'csat', label:'Customer satisfaction (CSAT) change', unit:'pts', promised:Number(vp.csat)||0, hint:'points vs the pre-launch score, e.g. 3'}
     ];
+  }
+  function addMonthsStr(ds, n){ const d = new Date(ds+'T00:00:00Z'); d.setUTCMonth(d.getUTCMonth()+n); return d.toISOString().slice(0,10); }
+  // State of a post-launch checkpoint: recorded, not yet due, due with no reading, or no launch date.
+  function cpStatus(due, rec){
+    if(rec) return {k:'recorded', t:'recorded '+rec.date, c:'var(--green)'};
+    if(!due) return {k:'nolaunch', t:'set a launch date', c:'var(--text-faint)'};
+    if(todayStr() > due) return {k:'overdue', t:'due '+due+', not recorded', c:'var(--amber)'};
+    return {k:'upcoming', t:'due '+due, c:'var(--text-muted)'};
   }
   function benFmt(def, v){
     if(v===null || v===undefined || v==='') return '\u2014';
     if(def.unit==='money') return fmtMoney(Number(v));
     if(def.unit==='pct') return Number(v)+'%';
+    if(def.unit==='pts') return (Number(v)>0?'+':'')+Number(v)+' pts';
     return String(Number(v));
   }
   function benParse(def, s){
@@ -1705,19 +1723,23 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
     const defs = benefitDefs(p);
     const ms = ((p.benefits||{}).measurements||[]).slice().sort((a,b)=>String(a.date).localeCompare(String(b.date)));
     const last = ms.length ? ms[ms.length-1] : null;
+    const byCp = k => { const l = ms.filter(m=>m.checkpoint===k); return l.length ? l[l.length-1] : null; };
+    const cp3 = byCp('3m'), cp6 = byCp('6m');
+    const cv = (rec, key) => rec && rec.values && rec.values[key]!==undefined && rec.values[key]!==null ? Number(rec.values[key]) : null;
     const rows = defs.map(d=>{
       const actual = last && last.values && last.values[d.key]!==undefined && last.values[d.key]!==null ? Number(last.values[d.key]) : null;
       let pct = null;
       if(actual!==null && d.promised>0){
         pct = d.lowerBetter ? Math.round((d.promised-actual)/d.promised*100) : Math.round(actual/d.promised*100);
       }
-      return Object.assign({}, d, {actual, pct});
+      return Object.assign({}, d, {actual, pct, a3:cv(cp3,d.key), a6:cv(cp6,d.key)});
     });
     const scored = rows.filter(r=>r.pct!==null);
     const overall = scored.length ? Math.round(scored.reduce((a,r)=>a+Math.max(0,Math.min(100,r.pct)),0)/scored.length) : null;
     const status = overall===null ? null : (overall>=BEN_REALIZED ? {t:'realized', c:'var(--green)'} : (overall>=BEN_PARTIAL ? {t:'partly realized', c:'var(--amber)'} : {t:'behind promise', c:'var(--red)'}));
     const money = rows.find(r=>r.unit==='money');
-    return {rows, last, measurements:ms, overall, status, money, count:ms.length};
+    const due3 = p.launchDate ? addMonthsStr(p.launchDate,3) : null, due6 = p.launchDate ? addMonthsStr(p.launchDate,6) : null;
+    return {rows, last, measurements:ms, overall, status, money, count:ms.length, cp3, cp6, due3, due6, st3:cpStatus(due3,cp3), st6:cpStatus(due6,cp6)};
   }
   function ensureBenefitsData(p){
     if(p.benefits !== undefined) return;
@@ -1738,47 +1760,80 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
     if(!any) return err('Enter at least one measured value.');
     const status = (p.phase==='Closed' || p.phase==='Closing') ? false : true;
     p.benefits = p.benefits || {measurements:[]};
-    const rec = {id:uid('bn'), date, by, values, interim:status, note:v('bnNote')};
+    const cp = v('bnCp');
+    const rec = {id:uid('bn'), date, by, values, interim:(cp==='6m' ? false : (cp==='3m' ? true : status)), checkpoint:((cp==='3m'||cp==='6m') ? cp : ''), note:v('bnNote')};
     p.benefits.measurements.push(rec);
     const bm = benefitMetrics(p);
-    audit({type:'benefits', entityId:p.id, entity:p.name, action:'Benefits measured'+(status?' (interim)':''), before:'', after:bm.overall===null ? 'recorded' : (bm.overall+'% of promise realized'), reason:rec.note || ('Measured by '+by)});
+    audit({type:'benefits', entityId:p.id, entity:p.name, action:'Benefits measured'+(rec.checkpoint==='3m' ? ' (3 months after launch)' : (rec.checkpoint==='6m' ? ' (6 months after launch)' : (status?' (interim)':''))), before:'', after:bm.overall===null ? 'recorded' : (bm.overall+'% of promise realized'), reason:rec.note || ('Measured by '+by)});
+    UI.benError = null; saveState(); render();
+  }
+  function saveBenefitLaunch(p){
+    const el = document.getElementById('bnLaunch'); const d = el ? el.value : '';
+    if(!d){ UI.benError = 'Pick the launch date.'; render(); return; }
+    const before = p.launchDate || '';
+    p.launchDate = d;
+    audit({type:'benefits', entityId:p.id, entity:p.name, action:'Launch date set', before:before, after:d, reason:'The 3 and 6 month readings are due from this date.'});
+    UI.benError = null; saveState(); render();
+  }
+  function saveBenefitPromise(p){
+    const g = id => { const el = document.getElementById(id); return el ? el.value.trim() : ''; };
+    const nps = g('bnNps'), csat = g('bnCsat');
+    const bad = x => x!=='' && isNaN(Number(x));
+    if(bad(nps) || bad(csat)){ UI.benError = 'NPS and CSAT promises must be numbers of points.'; render(); return; }
+    const before = JSON.stringify(p.valuePromise||{});
+    p.valuePromise = {nps: nps===''?0:Number(nps), csat: csat===''?0:Number(csat)};
+    audit({type:'benefits', entityId:p.id, entity:p.name, action:'Value promise set', before:before, after:JSON.stringify(p.valuePromise), reason:'NPS and CSAT promise entered on the Benefits tab.'});
     UI.benError = null; saveState(); render();
   }
   function renderBenefits(p){
     const bm = benefitMetrics(p);
     const defs = benefitDefs(p);
-    const sampleNote = bm.measurements.some(x=>x.sample) ? `<div style="border:1px solid var(--border);background:var(--surface-2);border-radius:8px;padding:8px 12px;margin-bottom:12px;font-size:12px;color:var(--text-muted);">The measurement below is a labeled sample so you can see how this works. Add your own to replace the picture.</div>` : '';
+    const sampleNote = bm.measurements.some(x=>x.sample) ? `<div style="border:1px solid var(--border);background:var(--surface-2);border-radius:8px;padding:8px 12px;margin-bottom:12px;font-size:12px;color:var(--text-muted);">The measurements below are labeled samples so you can see how this works. Add your own to replace the picture.</div>` : '';
     const closeNote = ((p.phase==='Closed' || p.phase==='Closing') && !bm.count) ? `<div style="border:1px solid var(--amber);background:rgba(220,160,40,0.07);border-radius:8px;padding:8px 12px;margin-bottom:12px;font-size:12.5px;">This program is ${p.phase} and has no benefits measurement yet. The value it promised at intake has not been checked.</div>` : '';
     const head = bm.status ? `<span class="tag" style="color:${bm.status.c};border-color:${bm.status.c};">${bm.status.t}</span> <span style="font-family:var(--mono);font-size:20px;font-weight:600;">${bm.overall}%</span> <span style="font-size:12px;color:var(--text-faint);">of promise realized, as of ${bm.last.date}${bm.last.interim?' (interim)':''}</span>` : `<span style="font-size:12.5px;color:var(--text-muted);">No measurements yet. Record one below to compare against what was promised at intake.</span>`;
     const metricRows = bm.rows.map(r=>`
       <tr>
         <td>${r.label}</td>
         <td style="font-family:var(--mono);">${benFmt(r, r.promised||null)}</td>
+        <td style="font-family:var(--mono);">${benFmt(r, r.a3)}</td>
+        <td style="font-family:var(--mono);">${benFmt(r, r.a6)}</td>
         <td style="font-family:var(--mono);">${benFmt(r, r.actual)}</td>
         <td style="width:34%;">${r.pct===null ? '<span style="color:var(--text-faint);font-size:12px;">not measured</span>' : `<div style="display:flex;align-items:center;gap:8px;"><div class="barwrap" style="flex:1;"><div class="bar" style="width:${Math.max(0,Math.min(100,r.pct))}%;background:${r.pct>=BEN_REALIZED?'var(--green)':(r.pct>=BEN_PARTIAL?'var(--amber)':'var(--red)')};"></div></div><span style="font-family:var(--mono);font-size:12px;width:44px;text-align:right;">${r.pct}%</span></div>`}</td>
       </tr>`).join('');
     const hist = bm.measurements.slice().reverse().map(x=>`
       <tr>
-        <td style="font-family:var(--mono);font-size:11.5px;white-space:nowrap;">${escHtml(x.date)}${x.sample?' <span class="tag">sample</span>':''}${x.interim?' <span class="tag">interim</span>':''}</td>
+        <td style="font-family:var(--mono);font-size:11.5px;white-space:nowrap;">${escHtml(x.date)}${x.sample?' <span class="tag">sample</span>':''}${x.checkpoint?' <span class="tag">'+(x.checkpoint==='3m'?'3 months':'6 months')+'</span>':''}${x.interim?' <span class="tag">interim</span>':''}</td>
         <td style="font-size:12.5px;">${escHtml(x.by)}</td>
         <td style="font-size:12px;">${defs.map(d=>d.label+': '+benFmt(d, (x.values||{})[d.key])).join('<br>')}</td>
         <td style="font-size:12px;color:var(--text-muted);">${escHtml(x.note||'')}</td>
       </tr>`).join('') || `<tr><td colspan="4" style="color:var(--text-faint);">No measurements yet.</td></tr>`;
     const inputs = defs.map((d,i)=>`<div><label>${d.label}</label><input id="bnV${i}" placeholder="${d.hint}"></div>`).join('');
+    const vp = p.valuePromise || {};
+    const cpCard = `
+      <div class="card formcard" style="max-width:640px;">
+        <h3 style="margin:0 0 8px;font-family:var(--disp);font-size:15px;">Launch, promise and checkpoints</h3>
+        <div class="grid2"><div><label>Launch date</label><input id="bnLaunch" type="date" value="${escHtml(p.launchDate||'')}"></div><div style="display:flex;align-items:flex-end;"><button class="btn small ghost" data-action="benefit-launch">Save launch date</button></div></div>
+        <div style="font-size:12.5px;margin:10px 0;line-height:1.7;">3-month reading: <span style="color:${bm.st3.c};">${bm.st3.t}</span><br>6-month reading: <span style="color:${bm.st6.c};">${bm.st6.t}</span></div>
+        <div class="grid2"><div><label>Promised NPS change (points)</label><input id="bnNps" value="${vp.nps?escHtml(String(vp.nps)):''}" placeholder="e.g. 8"></div><div><label>Promised CSAT change (points)</label><input id="bnCsat" value="${vp.csat?escHtml(String(vp.csat)):''}" placeholder="e.g. 5"></div></div>
+        <button class="btn small ghost" data-action="benefit-promise">Save promise</button>
+        <div style="font-size:11.5px;color:var(--text-faint);margin-top:8px;">Customers and revenue are promised at intake. NPS and CSAT are not intake fields yet, so their promise is entered here. Both saves are logged.</div>
+      </div>`;
     return `
-      <div style="font-size:12.5px;color:var(--text-muted);margin-bottom:12px;">Benefits realization checks, after delivery, whether the value promised at intake was actually achieved. The promise is this program's value fields (${p.initiativeType==='Platform'?'Platform':'Product'} initiative). Measurements are entered by people and kept as a series; nothing here is measured automatically.</div>
+      <div style="font-size:12.5px;color:var(--text-muted);margin-bottom:12px;">Benefits realization checks, after delivery, whether the value promised at intake was actually achieved, read 3 and 6 months after launch. The promise is this program's value fields (${p.initiativeType==='Platform'?'Platform':'Product'} initiative). Measurements are entered by people and kept as a series; nothing here is measured automatically.</div>
       ${sampleNote}${closeNote}
       <div class="card">
         <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px;">${head}</div>
         <table>
-          <thead><tr><th>Measure</th><th>Promised at intake</th><th>Latest measured</th><th>Realized</th></tr></thead>
+          <thead><tr><th>Measure</th><th>Promised</th><th>3 months</th><th>6 months</th><th>Latest</th><th>Realized</th></tr></thead>
           <tbody>${metricRows}</tbody>
         </table>
         <div style="font-size:11.5px;color:var(--text-faint);margin-top:8px;">Overall is the average of the measures that have both a promise and a measurement, each capped at 100%. Realized means ${BEN_REALIZED}% or more, partly realized ${BEN_PARTIAL}% or more, otherwise behind promise. These cut-offs are this prototype's rule, not a standard.</div>
       </div>
+      ${cpCard}
       <div class="card formcard" style="max-width:640px;">
         <h3 style="margin:0 0 8px;font-family:var(--disp);font-size:15px;">Record a measurement</h3>
         <div class="grid2"><div><label>Measurement date</label><input id="bnDate" type="date" value="${todayStr()}"></div><div><label>Measured by</label><input id="bnBy" value="${escHtml(STATE.actor||'')}"></div></div>
+        <label>Checkpoint</label><select id="bnCp"><option value="">Other reading</option><option value="3m">3 months after launch</option><option value="6m">6 months after launch</option></select>
         ${inputs}
         <label>Note / source</label><textarea id="bnNote" placeholder="Where the numbers came from, caveats"></textarea>
         ${UI.benError ? `<div style="border:1px solid var(--red);background:rgba(225,90,90,0.07);border-radius:8px;padding:8px 12px;margin-bottom:10px;font-size:12.5px;">${escHtml(UI.benError)}</div>` : ''}
@@ -1808,13 +1863,104 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
         <td style="font-size:12px;white-space:nowrap;">${escHtml(x.b.last.date)}${x.b.last.sample?' <span class="tag">sample</span>':''}${x.b.last.interim?' <span class="tag">interim</span>':''}</td>
       </tr>`).join('') : `<tr><td colspan="6" style="color:var(--text-faint);">No program has a benefits measurement yet.</td></tr>`;
     return `
-      <div class="pagehead" style="margin-top:22px;margin-bottom:10px;"><h1 style="font-size:15px;">Benefits Realization</h1><p>Value promised at intake against value measured afterwards. Open a program's Benefits tab to record a measurement.</p></div>
+      <div class="pagehead" style="margin-top:22px;margin-bottom:10px;"><h1 style="font-size:15px;">Benefits Realization</h1><p>Value promised at intake against value measured afterwards. Open a program's Benefits tab to record a measurement, or <a href="#" data-action="nav" data-view="value">open Value Realization</a> for the portfolio view.</p></div>
       <div class="card">
         <table>
           <thead><tr><th>Program</th><th>Type</th><th>Status</th><th>Realized</th><th>Revenue measure</th><th>Last measured</th></tr></thead>
           <tbody>${body}</tbody>
         </table>
         <div style="font-size:11.5px;color:var(--text-faint);margin-top:8px;">${unmeasured} of ${rows.length} programs have no measurement yet${closedUnmeasured?'; '+closedUnmeasured+' of them are closing or closed, so their promised value has not been checked':''}.</div>
+      </div>`;
+  }
+
+  // ---------------- Value Realization (portfolio view) ----------------
+  // Rule-based roll-up of the Benefits data: value promised at intake against what people measured 3 and 6 months
+  // after launch ($, new customers, NPS, CSAT). Nothing is measured automatically and nothing feeds a decision
+  // by itself; it shows how far the intake promises can be trusted.
+  function valueData(){
+    const rows = STATE.programs.map(p=>({p, b:benefitMetrics(p)})).filter(x=>x.p.launchDate || x.b.count);
+    const measured = rows.filter(x=>x.b.count);
+    // Only readings taken after launch (the 3 and 6 month checkpoints) count toward the roll-up; an interim read on a program still being delivered does not.
+    const post = measured.filter(x=>x.b.cp3 || x.b.cp6);
+    const pair = key => { let pr=0, ac=0, n=0; post.forEach(x=>{ const r = x.b.rows.find(q=>q.key===key); if(r && r.promised>0 && r.actual!==null){ pr += r.promised; ac += r.actual; n++; } }); return {pr, ac, n}; };
+    const scored = post.filter(x=>x.b.overall!==null);
+    const acc = scored.length ? Math.round(scored.reduce((a,x)=>a+x.b.overall,0)/scored.length) : null;
+    const behind = scored.filter(x=>x.b.overall<BEN_PARTIAL).map(x=>x.p.name);
+    const due = [];
+    rows.forEach(x=>{ [['3-month',x.b.st3],['6-month',x.b.st6]].forEach(c=>{ if(c[1].k==='overdue') due.push({name:x.p.name, which:c[0], t:c[1].t}); }); });
+    const notLaunched = STATE.programs.filter(p=>p.phase!=='Closed' && !p.launchDate && !benefitMetrics(p).count).length;
+    return {rows, measured, rev:pair('revenue'), prot:pair('protected'), cust:pair('newcust'), nps:pair('nps'), csat:pair('csat'), acc, nScored:scored.length, behind, due, notLaunched};
+  }
+  function valueText(V){
+    const L = [];
+    L.push('VALUE REALIZATION (prototype). Value promised at intake against value measured after launch.');
+    if(V.measured.some(x=>x.b.measurements.some(m=>m.sample))) L.push('Some readings are labeled samples. Figures are entered by people and not checked against billing or analytics.');
+    L.push('');
+    L.push(V.acc===null ? 'No program has a measurement with a promise to compare against yet.' : ('Across '+V.nScored+' program'+(V.nScored===1?'':'s')+' with a measurement, '+V.acc+'% of the promised value was realized on average.'));
+    const money = (k,label)=>{ const x = V[k]; if(x.n) L.push(label+': '+fmtMoney(x.ac)+' of '+fmtMoney(x.pr)+' promised ('+x.n+' program'+(x.n===1?'':'s')+').'); };
+    money('rev','Net new revenue'); money('prot','Revenue protected');
+    if(V.cust.n) L.push('New customers: '+V.cust.ac+' of '+V.cust.pr+' promised.');
+    if(V.nps.n) L.push('NPS change: '+(V.nps.ac>0?'+':'')+V.nps.ac+' points measured against '+(V.nps.pr>0?'+':'')+V.nps.pr+' promised, summed over '+V.nps.n+' program'+(V.nps.n===1?'':'s')+'.');
+    if(V.csat.n) L.push('CSAT change: '+(V.csat.ac>0?'+':'')+V.csat.ac+' points measured against '+(V.csat.pr>0?'+':'')+V.csat.pr+' promised, summed over '+V.csat.n+' program'+(V.csat.n===1?'':'s')+'.');
+    L.push('');
+    V.rows.forEach(x=>{ L.push('- '+x.p.name+': '+(x.b.overall===null?'no comparison yet':(x.b.overall+'% realized ('+x.b.status.t+')'+((!x.b.cp3 && !x.b.cp6)?', interim, not counted in the totals':'')))+'; launched '+(x.p.launchDate||'date not set')+'; 3-month '+x.b.st3.t+'; 6-month '+x.b.st6.t+'.'); });
+    if(V.behind.length) L.push('\nBehind promise: '+V.behind.join('; ')+'. Review their intake estimates before the next funding round.');
+    L.push('\nPrepared with Portfolio Northstar (prototype). Numbers are the team\u2019s own entries.');
+    return L.join('\n');
+  }
+  function renderValue(){
+    const V = valueData();
+    const hasSample = V.measured.some(x=>x.b.measurements.some(m=>m.sample));
+    const tile = (big, small, color) => `<div style="min-width:150px;"><div style="font-family:var(--mono);font-size:24px;font-weight:600;color:${color||'var(--text)'};">${big}</div><div style="font-size:12px;color:var(--text-muted);">${small}</div></div>`;
+    const accColor = V.acc===null ? 'var(--text-faint)' : (V.acc>=BEN_REALIZED ? 'var(--green)' : (V.acc>=BEN_PARTIAL ? 'var(--amber)' : 'var(--red)'));
+    const ptsTxt = x => x.n ? ((x.ac>0?'+':'')+x.ac+' of '+(x.pr>0?'+':'')+x.pr) : '\u2014';
+    const tiles = `
+      <div style="display:flex;gap:28px;flex-wrap:wrap;">
+        ${tile(V.acc===null?'\u2014':V.acc+'%', 'of promised value realized, on average'+(V.nScored?' ('+V.nScored+' program'+(V.nScored===1?'':'s')+')':''), accColor)}
+        ${tile(V.rev.n?fmtMoney(V.rev.ac)+' of '+fmtMoney(V.rev.pr):'\u2014','net new revenue, measured of promised')}
+        ${tile(V.prot.n?fmtMoney(V.prot.ac)+' of '+fmtMoney(V.prot.pr):'\u2014','revenue protected, measured of promised')}
+        ${tile(V.cust.n?V.cust.ac+' of '+V.cust.pr:'\u2014','new customers, measured of promised')}
+        ${tile(ptsTxt(V.nps),'NPS points, measured of promised')}
+        ${tile(ptsTxt(V.csat),'CSAT points, measured of promised')}
+      </div>`;
+    const cell = (b, key) => { const r = b.rows.find(q=>q.key===key); if(!r || r.actual===null) return '\u2014'; return benFmt(r, r.actual)+(r.promised>0?' <span style="color:var(--text-faint);">of '+benFmt(r, r.promised)+'</span>':''); };
+    const cpCell = st => `<span style="color:${st.c};font-size:12px;">${st.t}</span>`;
+    const body = V.rows.length ? V.rows.map(x=>`
+      <tr class="rowlink" data-action="open-program" data-id="${x.p.id}" data-tab="benefits">
+        <td>${escHtml(x.p.name)}${x.b.measurements.some(m=>m.sample)?' <span class="tag">sample</span>':''}</td>
+        <td style="font-family:var(--mono);font-size:12px;white-space:nowrap;">${x.p.launchDate?escHtml(x.p.launchDate):'\u2014'}</td>
+        <td>${cpCell(x.b.st3)}</td><td>${cpCell(x.b.st6)}</td>
+        <td>${x.b.status ? `<span class="tag" style="color:${x.b.status.c};border-color:${x.b.status.c};">${x.b.status.t}</span> <span style="font-family:var(--mono);">${x.b.overall}%</span>${(!x.b.cp3 && !x.b.cp6) ? ' <span class="tag">interim</span>' : ''}` : '\u2014'}</td>
+        <td style="font-family:var(--mono);font-size:12px;">${cell(x.b, x.p.initiativeType==='Platform'?'protected':'revenue')}</td>
+        <td style="font-family:var(--mono);font-size:12px;">${cell(x.b,'newcust')}</td>
+        <td style="font-family:var(--mono);font-size:12px;">${cell(x.b,'nps')}</td>
+        <td style="font-family:var(--mono);font-size:12px;">${cell(x.b,'csat')}</td>
+      </tr>`).join('') : `<tr><td colspan="9" style="color:var(--text-faint);">No program has a launch date or a measurement yet. Open a program's Benefits tab to add them.</td></tr>`;
+    const notes = [];
+    if(V.acc!==null) notes.push('Across '+V.nScored+' program'+(V.nScored===1?'':'s')+' with a measurement, '+V.acc+'% of the promised value was realized on average.'+(V.acc<BEN_REALIZED?' That is below the '+BEN_REALIZED+'% line, so treat intake estimates with some caution until more programs have been measured.':''));
+    if(V.behind.length) notes.push('Behind promise (under '+BEN_PARTIAL+'%): '+V.behind.map(escHtml).join(', ')+'. Review their intake estimates before the next funding round.');
+    if(V.due.length) notes.push('Readings due and not recorded: '+V.due.map(d=>escHtml(d.name)+' ('+d.which+')').join(', ')+'.');
+    if(V.notLaunched) notes.push(V.notLaunched+' program'+(V.notLaunched===1?' is':'s are')+' not launched yet, so there is nothing to measure.');
+    const txt = valueText(V);
+    return `
+      <div class="pagehead"><h1>Value Realization</h1><p>Did the portfolio deliver what it promised? Value promised at intake, against what was measured 3 and 6 months after launch.</p></div>
+      ${hasSample ? `<div style="border:1px solid var(--border);background:var(--surface-2);border-radius:8px;padding:8px 12px;margin-bottom:12px;font-size:12px;color:var(--text-muted);">Programs tagged sample carry made-up readings so you can see how this works. Add your own on a program's Benefits tab.</div>` : ''}
+      <div class="card">${tiles}
+        <div style="font-size:11.5px;color:var(--text-faint);margin-top:10px;">Totals add up only the programs that have both a promise and a measurement for that measure. Revenue is split into new revenue (product work) and revenue protected (platform work). NPS and CSAT are shown as points gained.</div>
+      </div>
+      <div class="card">
+        <table>
+          <thead><tr><th>Program</th><th>Launched</th><th>3 months</th><th>6 months</th><th>Realized</th><th>Revenue</th><th>New customers</th><th>NPS</th><th>CSAT</th></tr></thead>
+          <tbody>${body}</tbody>
+        </table>
+        <div style="font-size:11.5px;color:var(--text-faint);margin-top:8px;">Click a program to open its Benefits tab. Readings are entered by people; nothing is pulled from billing, CRM or survey tools. Realized is the average of the measures that have a promise and a reading, each capped at 100%, using the latest reading. Realized means ${BEN_REALIZED}% or more, partly realized ${BEN_PARTIAL}% or more. Those cut-offs are this prototype's rule, not a standard.</div>
+      </div>
+      <div class="card">
+        <h3 style="margin-top:0;font-family:var(--disp);font-size:14px;">What this tells you</h3>
+        ${notes.length ? '<ul style="margin:0;padding-left:18px;font-size:13px;line-height:1.7;color:var(--text-muted);">'+notes.map(n=>'<li>'+n+'</li>').join('')+'</ul>' : '<div style="font-size:13px;color:var(--text-faint);">Nothing to report yet.</div>'}
+      </div>
+      <div class="card"><textarea id="valTa" readonly style="width:100%;height:130px;font-family:var(--mono);font-size:11.5px;">${escHtml(txt)}</textarea>
+        <div style="margin-top:8px;display:flex;gap:10px;align-items:center;"><button class="btn" data-action="val-copy">Copy summary</button><span id="valMsg" style="font-size:12px;color:var(--text-faint);"></span></div>
       </div>`;
   }
 
@@ -2089,6 +2235,7 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
       decide: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M5 12l4 4 10-10"/><rect x="3" y="3" width="18" height="18" rx="3"/></svg>',
       usage: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 20h16M7 20V10M12 20V4M17 20v-7"/></svg>',
       start: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="9"/><path d="M10 8l6 4-6 4z"/></svg>',
+      value: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 17l6-6 4 4 7-8"/><path d="M15 7h5v5"/></svg>',
       roadmap: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 12h4l2-7 4 14 2-7h6"/></svg>'
     };
     return icons[name]||'';
@@ -2098,27 +2245,33 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
     const full = [
       {key:'start', label:'Getting Started'},
       {key:'guide', label:'Ask the Guide'},
-      {key:'diagnose', label:'Portfolio Diagnosis'},
+      {sec:'1 \u00b7 Prepare: AI drafts from your input'},
+      {key:'intake', label:'Intake'},
+      {key:'programs', label:'Programs'},
+      {sec:'2 \u00b7 Score: fixed rubrics'},
       {key:'rigor', label:'Rigor Meter'},
+      {key:'priority', label:'Priority Ranking'},
+      {key:'tracker', label:'Portfolio Tracker'},
+      {sec:'3 \u00b7 Decide: rules, people approve'},
+      {key:'diagnose', label:'Portfolio Diagnosis'},
       {key:'quarter', label:'Quarterly Plan' + (rbCount() ? ' ('+rbCount()+')' : '')},
       {key:'report', label:'Rebalance Report'},
-      {key:'tracker', label:'Portfolio Tracker'},
-      {key:'priority', label:'Priority Ranking'},
-      {key:'programs', label:'Programs'},
-      {key:'intake', label:'Intake'},
+      {key:'decide', label:'Decision Check'},
+      {sec:'4 \u00b7 Realize value after launch'},
+      {key:'value', label:'Value Realization'},
+      {sec:'Admin'},
       {key:'team', label:'TPM Team'},
       {key:'audit', label:'Audit Log'},
+      {key:'usage', label:'Usage (this device)'},
       {key:'roadmap', label:'Roadmap & Scope'},
     ];
-    full.splice(3, 0, {key:'decide', label:'Decision Check'});
-    full.splice(full.length-1, 0, {key:'usage', label:'Usage (this device)'});
     const items = UI.lite ? [{key:'decide', label:'Decision Check'}, {key:'usage', label:'Usage (this device)'}] : full;
     return `
       <div class="rail">
         <div class="brand">${UI.lite ? 'Decision Check' : 'Portfolio Northstar'}<small>${UI.lite ? 'A mode of Portfolio Northstar' : 'Rules decide. AI prepares the evidence. People approve.'}</small></div>
         ${UI.lite ? '<div class="rail-status"><span class="pip"></span>RULES ONLY \u00b7 NO AI CALLS</div>' : '<div class="rail-status" title="'+AGENT_ROSTER.join(', ')+'"><span class="pip"></span>'+AGENT_ROSTER.length+' AI AGENTS</div>'}
         <div class="wip-badge">WORK IN PROGRESS \u2014 PROTOTYPE</div>
-        ${items.map(it=>`<div class="navbtn ${UI.view===it.key?'active':''}" data-action="nav" data-view="${it.key}">${navIcon(it.key)}${it.label}</div>`).join('')}
+        ${items.map(it=>it.sec ? `<div class="navsec">${it.sec}</div>` : `<div class="navbtn ${UI.view===it.key?'active':''}" data-action="nav" data-view="${it.key}">${navIcon(it.key)}${it.label}</div>`).join('')}
         ${UI.lite ? '<div class="navbtn" data-action="dck-full-suite">'+navIcon('start')+'Open the full suite</div>' : ''}
         <div style="padding:14px 10px 0;"><label style="font-family:var(--mono);font-size:10px;color:var(--text-faint);text-transform:uppercase;letter-spacing:0.04em;">Acting as</label><input id="actorInput" value="${escHtml((STATE&&STATE.actor)||'')}" placeholder="your name" style="margin-top:4px;"></div>
       </div>`;
@@ -2495,6 +2648,28 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
     // while they are still untouched (never scored), so anything a person has worked on is kept.
     // One small, low-value in-flight sample program, so the Portfolio Diagnosis has a weaker in-flight program to compare
     // against waiting work. It is sample data like the rest.
+    // A launched sample program with 3 and 6 month readings, so Value Realization has something to show. Sample data.
+    const nova2 = byName('Nova');
+    if(nova2 && !nova2.valuePromise) nova2.valuePromise = {nps:10, csat:4};
+    if(!STATE.harborSeeded){
+      STATE.harborSeeded = true;
+      if(!byName('Harbor')){
+        STATE.programs.push({id:uid('prg'), name:'Harbor Self-Serve Onboarding', sponsor:'Chief Product Officer', objective:'Let new customers sign up and get started without a sales call, to grow new customers and lift satisfaction.',
+          phase:'Closed', status:'green', budget:'$1.2M', startDate:'2025-09', endDate:'2026-03', launchDate:'2026-03-15', tpmAllocations:[], artifacts:{},
+          valueProp:'Removes the sales call from sign-up, so smaller customers can start on their own.',
+          technicalScope:'New sign-up flow, guided setup and in-product help.', requirements:'- Self-serve sign-up\n- Guided setup\n- In-product help',
+          successCriteria:'1,200 new customers in six months and a lift in NPS and satisfaction.', scopeIn:'Sign-up and first-week experience.', scopeOut:'Enterprise onboarding.',
+          constraints:'None significant.', knownRisks:'Low risk.',
+          okrTied:'yes', okrName:'Improve NPS +10 points (FY26 Product OKR)', size:'M', teams:['UI'], global:false, complexity:'Medium',
+          initiativeType:'Product', customerImpactPct:20, newCustomers:1200, netNewRevenue:'$2.4M', targetDate:'Q1 2026', scoreSource:'agent', agentAssessment:null, priorityTriage:null,
+          valuePromise:{nps:8, csat:5},
+          rigor:{complexity:'Medium', integration:'Internal teams', layers:['UI'], release:'New feature', override:null},
+          benefits:{measurements:[
+            {id:uid('bn'), sample:true, date:'2026-06-15', by:'Product Analyst', interim:true, checkpoint:'3m', values:{impact:12, newcust:640, revenue:1100000, nps:4, csat:3}, note:'3 months after launch. Illustrative sample, not a real measurement.'},
+            {id:uid('bn'), sample:true, date:'2026-09-15', by:'Product Analyst', interim:false, checkpoint:'6m', values:{impact:18, newcust:1010, revenue:1900000, nps:6, csat:4}, note:'6 months after launch. Illustrative sample, not a real measurement.'}
+          ]}});
+      }
+    }
     if(!STATE.beaconSeeded){
       STATE.beaconSeeded = true;
       if(!byName('Beacon') && STATE.tpms && STATE.tpms.length){
@@ -3721,7 +3896,7 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
     }).join('') || `<tr><td colspan="7"><div class="empty-state">No intake requests.</div></td></tr>`;
 
     return `
-      <div class="pagehead"><h1>Intake</h1><p>The Intake Agent scores each request \u2014 OKR tie, size, team spread, complexity \u2014 and quantified business value (customer impact, new customers, revenue) feeds the score directly. Only OKR-tied requests scoring ${SCORE_THRESHOLD}+ of ${5+5+2+2+9} get a TPM allocation recommendation. The PMO leader can override any agent score.</p></div>
+      <div class="pagehead"><h1>Intake</h1><p>The Intake Agent suggests the inputs and a fixed rubric computes the score (OKR tie, size, team spread, complexity), with quantified business value (customer impact, new customers, revenue) feeding it directly. Only OKR-tied requests scoring ${SCORE_THRESHOLD}+ of ${5+5+2+2+9} get a TPM allocation recommendation. The PMO leader can override any score.</p></div>
       <div class="card">
         <table><thead><tr><th>ID</th><th>Request</th><th>Requested By</th><th>Score</th><th>Recommendation</th><th>Status</th><th></th></tr></thead>
         <tbody>${rows}</tbody></table>
@@ -3819,7 +3994,7 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
     {fn:'Dependency Management', owns:'Tracks what one program needs from another, and sequences work accordingly.', status:'Partial', proto:"Tracked within each program; no system-enforced graph linking one program's dependency to another's actual deliverable."},
     {fn:'Portfolio Reporting & Rollups', owns:'Gives leadership one aggregate view of portfolio health, not a dozen separate decks.', status:'Partial', proto:'A tracker shows per-program RAG/budget/TPM load, plus an OKR alignment rollup (% tied, % tied and metrics-consistent, budget by OKR, flagged mismatches). Financials roll up here too. No exportable reports yet.'},
     {fn:'Financial Management', owns:'Tracks budget vs. actuals, burn rate, and earned value across the portfolio.', status:'Partial', proto:'Budget vs. actuals, burn rate and runway, forecast at completion, and CPI/SPI per program and rolled up, plus a RAG-vs-financials disagreement flag. Built on manually entered monthly actuals and self-reported % complete (seed data is illustrative). No finance-system feed, cost categories, or phased forecasts.'},
-    {fn:'Benefits Realization', owns:'Confirms, after delivery, that the value promised at intake was actually achieved.', status:'Partial', proto:'Each program has a Benefits tab: the value promised at intake (customer impact, new customers, revenue, or for platform work coverage, churn risk and revenue protected) is compared with measurements people record after delivery, with a portfolio roll-up on the tracker. Measurements are entered by hand, with no connection to billing or analytics systems and no scheduled review.'},
+    {fn:'Benefits Realization', owns:'Confirms, after delivery, that the value promised at intake was actually achieved.', status:'Partial', proto:'Each program has a Benefits tab: the value promised at intake (customer impact, new customers, revenue, or for platform work coverage, churn risk and revenue protected, plus an NPS and CSAT promise entered there) is compared with readings people record 3 and 6 months after launch. A Value Realization page rolls this up across the portfolio and flags readings that are due. Readings are entered by hand, with no connection to billing, CRM or survey tools, no scheduled reminders, and only one launched sample program.'},
     {fn:'Governance & Stage-Gates', owns:'Enforces formal go/no-go decisions at defined checkpoints, with documented exit criteria.', status:'Partial', proto:'Four phase gates with exit criteria (some checked from real program data, some attested by a human), a required approver and rationale, exceptions and holds, and a decision log; an agent drafts an advisory readiness memo. No role-based permissions, notifications, or configurable gate templates yet.'},
     {fn:'Change Control', owns:'Manages and documents changes to scope, schedule, or budget baselines.', status:'Partial', proto:"Schedule, budget, TPM-allocation and scope changes are requested against a program, checked against capacity and financials, and approved, returned or rejected by a named person. Each program keeps a full change log with discussion notes, resubmissions and decisions, alongside its other recorded edits. Requests are also measured against the baseline committed in the Quarterly Plan, which is versioned. No notifications yet, and scope changes are recorded rather than applied to the charter or plan."},
     {fn:'Audit & Compliance', owns:'Maintains a defensible record of who decided what, and when.', status:'Partial', proto:'Audit log of who, when, what changed (before and after) and why, for score overrides, program edits, intake decisions, allocations, financial entries, gate decisions and agent runs; filterable, with CSV download. "Who" is self-declared (no login) and the log is not tamper-proof; no retention policy or external audit export.'},
@@ -4157,16 +4332,17 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
      body:'The Roadmap & Scope tab is the honest scorecard: which PfMO functions are built, partial or not yet attempted, and the seven gaps between this prototype and a production tool. You can reopen this tour any time from Getting Started.'}
   ];
   const START_CHECKLIST = [
-    {view:'diagnose', label:'Start with the Portfolio Diagnosis', hint:'Read where to focus first and whether a rebalance is proposed, then take it to the rebalance record.'},
-    {view:'rigor', label:'Try the Rigor Meter', hint:'Move a program\u2019s slider and watch the recommended process change.'},
-    {view:'decide', label:'Try the Decision Check', hint:'List goals and initiatives, then read the ranking, the cut line and a one-page decision memo.'},
-    {view:'tracker', label:'Scan the Portfolio Tracker', hint:'Which programs are red or amber, and when does each end?'},
-    {view:'priority', label:'Check Priority Ranking', hint:'See how scores are built and which programs clear the threshold.'},
-    {view:'programDetail', label:'Open a program', hint:'Look at its tabs: charter, plan, status, risks, gates, financials.'},
     {view:'intake', label:'Review an intake request', hint:'Try the Aurora request, or paste a transcript to fill the form.'},
+    {view:'programDetail', label:'Open a program', hint:'Look at its tabs: charter, plan, status, risks, gates, financials, benefits.'},
+    {view:'rigor', label:'Try the Rigor Meter', hint:'Move a program\u2019s slider and watch the recommended process change.'},
+    {view:'priority', label:'Check Priority Ranking', hint:'See how scores are built and which programs clear the threshold.'},
+    {view:'tracker', label:'Scan the Portfolio Tracker', hint:'Which programs are red or amber, and when does each end?'},
+    {view:'diagnose', label:'Open the Portfolio Diagnosis', hint:'Read where to focus first and whether a rebalance is proposed, then take it to the rebalance record.'},
+    {view:'quarter', label:'Open the Quarterly Plan', hint:'Name the leaders, draw a cut line, read the rebalance meter and see what a shared commit records.'},
+    {view:'decide', label:'Try the Decision Check', hint:'List goals and initiatives, then read the ranking, the cut line and a one-page decision memo.'},
+    {view:'value', label:'Check Value Realization', hint:'See what launched programs promised against what was measured 3 and 6 months later.'},
     {view:'team', label:'See TPM capacity', hint:'Heat map by month and when each TPM is next available.'},
     {view:'audit', label:'Read the Audit Log', hint:'Entries marked sample are illustrative examples.'},
-    {view:'quarter', label:'Open the Quarterly Plan', hint:'Name the leaders, draw a cut line, read the rebalance meter and see what a shared commit records.'},
     {view:'roadmap', label:'Read the Roadmap & Scope', hint:'What is built, what is partial, and what is missing.'}
   ];
 
@@ -4216,7 +4392,7 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
       <div class="card">
         <div style="font-family:var(--mono);font-size:10.5px;color:var(--amber);letter-spacing:0.04em;margin-bottom:8px;">WORK IN PROGRESS \u2014 PROTOTYPE</div>
         <div style="font-size:13.5px;line-height:1.6;max-width:760px;">
-          Portfolio Northstar, an AI-enabled PMO, does one job: it diagnoses the portfolio, says where to focus, and says whether and what to rebalance, while people keep every decision. Once a decision is made, AI agents take on the repetitive PMO work (drafting charters, plans, status reports and risk registers, triaging intake, proposing priority scores). The sample programs are made up, and the Roadmap & Scope tab says plainly what is and is not built.
+          Portfolio Northstar, an AI-enabled PMO, does one job: it diagnoses the portfolio, says where to focus, and says whether and what to rebalance, while people keep every decision. The flow: people give the input and AI drafts the documents (charters, plans, status reports, risk registers, intake triage and suggested scores); fixed rubrics score the work; rules decide and a named person approves; and 3 to 6 months after launch the value delivered is checked against what was promised. The sample programs are made up, and the Roadmap & Scope tab says plainly what is and is not built.
         </div>
         <div style="display:flex;gap:10px;margin-top:14px;flex-wrap:wrap;">
           <button class="btn" data-action="nav" data-view="diagnose">Start with the Portfolio Diagnosis</button>
@@ -4712,7 +4888,9 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
   /* ===== Onboarding Guide: ask questions (fixed topics, no AI call) and a narrated demo ===== */
   const GD_KB = [
     {id:'what', t:"What is this?", kw:["purpose","overview","prototype","suite","one job","what is this","what does this do","what is the suite"],
-     a:"Portfolio Northstar is a work-in-progress, AI-enabled PMO prototype. Its one job is to diagnose a portfolio: which programs to focus on first, and whether to swap a weak in-flight program for a stronger waiting one. The idea behind it: rules decide, AI prepares the evidence, and people approve. AI suggests scoring inputs and drafts the supporting documents; fixed rules do the ranking and the diagnosis; a named person decides. Everything you see is sample data.", go:{view:'diagnose', label:"Open Portfolio Diagnosis"}},
+     a:"Portfolio Northstar is a work-in-progress, AI-enabled PMO prototype. Its one job is to diagnose a portfolio: which programs to focus on first, and whether to swap a weak in-flight program for a stronger waiting one. The idea behind it: rules decide, AI prepares the evidence, and people approve. The flow: people give the input and AI drafts the documents; fixed rubrics score the work; rules decide and a named person approves; and 3 to 6 months after launch the value delivered is checked against what was promised. Everything you see is sample data.", go:{view:'diagnose', label:"Open Portfolio Diagnosis"}},
+    {id:'value', t:"How does value realization work?", kw:["value","benefit","benefits","realization","realisation","nps","csat","satisfaction","post launch","after launch","roi","revenue","new customers","3 months","6 months","three months","six months","promised"],
+     a:"After a program launches, people record what was measured 3 and 6 months later: net new revenue (or revenue protected for platform work), new customers, NPS and customer satisfaction. Value Realization sets those readings against what the program promised at intake, rates each program (realized, partly realized or behind promise) and shows how much of the promised value was realized on average, so you can judge how far to trust the next estimate. The readings are entered by hand and are not checked against billing or survey tools. The launched program in the sample data is made up.", go:{view:'value', label:"Open Value Realization"}},
     {id:'start', t:"Where do I start?", kw:["start","begin","first","new here","onboard","getting started","where"],
      a:"Open Portfolio Diagnosis, read Where we stand and Focus first, then look at the proposed swap. The Quick Start guide has eight steps with what you should see at each. You can also press Play the narrated demo on this page.", go:{view:'diagnose', label:"Open Portfolio Diagnosis"}},
     {id:'diag', t:"How does the Portfolio Diagnosis work?", kw:["diagnosis","diagnose","focus","focus first","rebalance proposal","swap","propose"],
@@ -4820,16 +4998,20 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
 
   /* narrated demo */
   const GD_STEPS = [
-    {view:'start', text:"Welcome. This is Portfolio Northstar, an AI-enabled PMO. It is a work in progress prototype. Everything you will see is sample data, and your changes stay in your browser. It does one job: it reads a portfolio, says which programs to focus on, and says whether to swap a weak in-flight program for a stronger waiting one. Here is how the whole suite is built: rules decide, AI prepares the evidence, and people approve. The diagnosis you are about to see is rules only, and a named person makes every decision."},
-    {view:'diagnose', text:"This is the Portfolio Diagnosis. At the top, where we stand: how many programs are in flight, how many are red or amber, and how many open signals the rules found. Below it, Focus first. Programs are ordered by attention needed: red counts three, amber counts one, and every open signal adds two. Each row gives the reasons, so you can disagree with them."},
+    {view:'start', text:"Welcome. This is Portfolio Northstar, an AI-enabled PMO. It is a work in progress prototype. Everything you will see is sample data, and your changes stay in your browser. The idea behind it: rules decide, AI prepares the evidence, and people approve. We will follow one flow. First, people give the input and AI drafts the documents. Second, fixed rubrics score the work. Third, rules decide where to focus and what to rebalance, and a named person approves. Last, months after launch, we check whether the value that was promised actually arrived."},
+    {view:'intake', text:"We start with the input. New requests land in Intake. A requester describes the problem, or pastes a meeting transcript, and the Intake Agent drafts the problem statement and suggests the scoring inputs. The AI works from what people give it, and a person reviews every draft. On this hosted copy the Generate buttons need the Claude API, so you see the sample requests instead."},
+    {view:'programs', text:"Once a request becomes a program, the AI drafts the paperwork from the details people entered: the charter, project plan, status report, risk register, dependency tracker, OKR report and landing page. Every document is built from the same program record, so they stay consistent with each other. Open a program to see them."},
+    {view:'programDetail', open:'atlas', text:"Here is the Atlas program. This charter was drafted by AI from the program record, and it is labeled as a pre-generated sample, because the Generate buttons only run inside Claude. A person reviews and edits it. Nothing on this page decides anything. It is evidence and paperwork that supports the decision."},
+    {view:'rigor', text:"Now the rubrics. The Rigor Meter asks how much process each program deserves. It scores complexity, integration, the parts of the stack touched, and release type, and recommends light, medium or high rigor with the matching gates and reporting. It is plain arithmetic. You can move the slider to override it; the override is badged and can be reverted."},
+    {view:'intake', open:'aurora', text:"Requests are scored with one fixed rubric, out of twenty three points. A request with no link to a company goal scores zero. The AI suggests the inputs, but the rubric computes the score. This request, Aurora, arrives unscored. A leader can score it by hand in the PMO Override, with a required reason, and the reason goes into the audit log."},
+    {view:'priority', text:"Priority Ranking orders every program and request with that rubric. When scores tie, dollar value breaks the tie, and the reason is shown under the name. The cut line lets you ask what happens if we fund more or fewer programs, and what that frees or costs. It is a what-if, and it changes nothing by itself."},
+    {view:'diagnose', text:"Now the decision layer, and from here everything is rules only. This is the Portfolio Diagnosis. At the top, where we stand: how many programs are in flight, how many are red or amber, and how many open signals the rules found. Below it, Focus first. Programs are ordered by attention needed: red counts three, amber counts one, and every open signal adds two. Each row gives the reasons, so you can disagree with them."},
     {view:'diagnose', scroll:'swap', text:"Next, the proposed swap. A waiting program or request only qualifies if it beats an in-flight program by at least three score points. It is paired with the weakest in-flight program, and the page shows both scores, the gap, the dollars, and what to weigh before stopping anything. At most three stops and three starts are ever proposed. A program held at a stage gate is never proposed as a start. Under the table is a button, Take this to the rebalance record. I will press it for you now."},
     {view:'quarter', act:'propose', text:"That button leads here, to the Quarterly Plan. The program to stop and the program to start are already ticked, and the decision text is drafted. Nothing has been recorded. A named approver has to enter their name, edit the decision, and press Record decision. The rules propose, and people decide."},
-    {view:'rigor', text:"The Rigor Meter answers a different question: how much process does each program deserve. It scores complexity, integration, the parts of the stack touched, and release type, and recommends light, medium or high rigor with the matching gates and reporting. You can move the slider to override it; the override is badged and can be reverted."},
-    {view:'priority', text:"Priority Ranking orders every program and request with one fixed rubric, out of twenty three points. When scores tie, dollar value breaks the tie, and the reason is shown under the name. The cut line lets you ask what happens if we fund more or fewer programs, and what that frees or costs. It is a what-if, and it changes nothing by itself."},
-    {view:'intake', open:'aurora', text:"New requests land in Intake. The Intake Agent is the AI evidence step: it drafts the problem statement and suggests the inputs. The score itself comes from a fixed rubric you can inspect. This request, Aurora, arrives unscored. Open it, and the PMO Override lets a leader score it by hand, with a required reason. The Portfolio Diagnosis then responds, and the reason goes into the audit log."},
-    {view:'programs', text:"This is the other side of the decision: the paperwork. Open a program to see what the AI drafts to support it: charter, plan, status report, risk register, and more. The Atlas program ships with pre-generated samples, labeled as samples, because those buttons need the Claude API and only run inside Claude. Stage gates get an advisory readiness memo, but a named approver decides."},
     {view:'decide', text:"If you want to try this on your own list, use Decision Check. Enter your goals, your capacity and your candidate initiatives. It ranks them, draws the cut line, flags goals with nothing funded, and writes a one page decision memo. It is rules only, and the data stays in your browser."},
     {view:'audit', text:"Every approval, override and rebalance is written to the audit log with the acting name, the time and the reason. To be clear about limits: there is no login yet, the name is self declared, and the log is not tamper proof."},
+    {view:'value', text:"The last step is the one most PMOs skip: did the value arrive? Three and six months after launch, people record what was measured: net new revenue, new customers, NPS and customer satisfaction. This page sets that against what each program promised at intake, and shows how much of the promised value was realized on average. That tells you how far to trust the next intake estimate. The readings are entered by hand, and the launched program here is a sample."},
+    {view:'programDetail', open:'harbor', text:"Open a program's Benefits tab for the detail. Harbor, a sample program launched in March, promised twelve hundred new customers, two point four million dollars of revenue, eight points of NPS and five of customer satisfaction. The three and six month readings sit beside the promise, and the page rates it partly realized, at about eighty two percent. A person records each reading, and every one is logged."},
     {view:'roadmap', text:"Finally, the roadmap and scope page says honestly what is built and what is not. About sixty one percent of a full PMO function is covered, and it is not production ready. That is the end of the demo. Use Ask the Guide for questions. And please tell the person who showed you this what the diagnosis got wrong or missed on your kind of portfolio. That is the most useful feedback you can give. Thank you."}
   ];
   let gdTimer = null, gdToken = 0, gdAudio = null;
@@ -4848,13 +5030,14 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
     D.step = i; D.paused = false;
     const s = GD_STEPS[i];
     UI.view = s.view; UI.programId = null; UI.lite = false;
+    if(s.open==='atlas' || s.open==='harbor'){ const pg = STATE.programs.find(x=>(x.name||'').indexOf(s.open==='atlas'?'Atlas':'Harbor')===0); if(pg){ UI.view = 'programDetail'; UI.programId = pg.id; UI.tab = (s.open==='atlas' ? 'charter' : 'benefits'); } }
     if(s.act==='propose'){ try{ const d = dgDiagnose(); if(d.swaps.length) dgPropose(); }catch(e){} UI.view = 'quarter'; }
     if(s.open==='aurora'){ const au = (STATE.intake||[]).find(x=>/aurora/i.test(x.name)); UI.expandedIntake = au ? au.id : null; }
     render();
     if(s.act==='propose'){ setTimeout(()=>{ const e = document.querySelector('.rbStop'); if(e) e.scrollIntoView({block:'center'}); }, 80); }
     if(s.open==='aurora'){ setTimeout(()=>{ const hs = [].slice.call(document.querySelectorAll('main h4')).filter(x=>/PMO Override/.test(x.textContent))[0]; if(hs) hs.scrollIntoView({block:'start'}); }, 80); }
     if(s.scroll){ setTimeout(()=>{ const el = document.querySelector('main table'); if(el) el.scrollIntoView({block:'center'}); }, 80); }
-    else if(!s.open && s.act!=='propose'){ const m = document.querySelector('main'); if(m) m.scrollTop = 0; window.scrollTo(0,0); }
+    else if((!s.open || s.open==='atlas' || s.open==='harbor') && s.act!=='propose'){ const m = document.querySelector('main'); if(m) m.scrollTop = 0; window.scrollTo(0,0); }
     const myTok = gdToken;
     const next = ()=>{ if(myTok!==gdToken || !UI.demo || UI.demo.paused) return; if(i>=GD_STEPS.length-1){ gdEnd(true); } else gdPlay(i+1); };
     const words = s.text.split(' ').length;
@@ -5061,6 +5244,7 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
     else if(UI.view==='guide') mainHtml = renderGuide();
     else if(UI.view==='report') mainHtml = renderRebalanceReport();
     else if(UI.view==='usage') mainHtml = renderUsage();
+    else if(UI.view==='value') mainHtml = renderValue();
 
     app.innerHTML = `${renderRail()}<main>${mainHtml}<div class="footer-credit">${UI.lite ? 'Decision Check (prototype) \u00b7 rules only, your data stays in this browser \u00b7 built by Venkatesh Subramanyam' : 'Portfolio Northstar \u00b7 AI runs on Claude \u00b7 built by Venkatesh Subramanyam'}</div></main>${renderTourOverlay()}`;
     app.insertAdjacentHTML('beforeend', renderDemoBar());
@@ -5353,6 +5537,9 @@ ${imp.lines.map(l=>'- ['+l.level+'] '+l.text).join('\n')}`;
     else if(action==='sim-jira'){ const p = getProgram(UI.programId); if(p) simulateJira(p); }
     else if(action==='sim-confluence'){ const p = getProgram(UI.programId); if(p) simulateConfluence(p); }
     else if(action==='benefit-add'){ const p = getProgram(UI.programId); if(p) addBenefitMeasurement(p); }
+    else if(action==='benefit-launch'){ const p = getProgram(UI.programId); if(p) saveBenefitLaunch(p); }
+    else if(action==='benefit-promise'){ const p = getProgram(UI.programId); if(p) saveBenefitPromise(p); }
+    else if(action==='val-copy'){ dcCopyText(valueText(valueData()), 'valTa', 'valMsg'); }
     else if(action==='quarter-commit'){ commitQuarter(); }
     else if(action==='rb-declare'){ rbDeclare(); }
     else if(action==='qp-approve'){ decideQuarter(el.dataset.role, 'approved'); }
